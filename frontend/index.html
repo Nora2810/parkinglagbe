@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Availability Dashboard · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">P</div>
+        <span class="brand-name">ParkingLagbe?</span>
+      </div>
+      <div class="role">Driver &nbsp;·&nbsp; D</div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <p class="eyebrow">LIVE AVAILABILITY</p>
+          <h1>Find a free slot,<br><span>right now.</span></h1>
+        </div>
+        <p class="live-status" id="live-status" role="status">● Connecting…</p>
+      </section>
+
+      <section class="summary-grid" id="summary" aria-label="Availability summary"></section>
+
+      <section class="filters" aria-label="Slot filters">
+        <div class="filter-group">
+          <p class="filter-label">FLOOR</p>
+          <div class="pill-row" id="floor-filters"></div>
+        </div>
+        <div class="filter-group">
+          <p class="filter-label">SLOT TYPE</p>
+          <div class="pill-row" id="type-filters"></div>
+        </div>
+        <div class="filter-tail">
+          <p class="showing" id="showing"></p>
+          <button class="reset-button" id="reset-filters" type="button">Reset filters</button>
+        </div>
+      </section>
+
+      <section class="content">
+        <div class="areas-column">
+          <h2 class="section-title">Parking areas</h2>
+          <div class="area-list" id="area-list"></div>
+        </div>
+
+        <section class="slot-map" aria-label="Slot map">
+          <div class="slot-map-head">
+            <div>
+              <p class="section-label">SELECTED AREA</p>
+              <h2 class="selected-area-name" id="selected-area-name">—</h2>
+              <p class="selected-area-address muted" id="selected-area-address"></p>
+            </div>
+            <div class="legend" aria-label="Slot state legend">
+              <span><i class="legend-swatch vacant"></i>Vacant</span>
+              <span><i class="legend-swatch occupied"></i>Occupied</span>
+              <span><i class="legend-swatch maintenance"></i>Maintenance</span>
+            </div>
+          </div>
+
+          <div id="floor-groups"></div>
+
+          <p class="hint">Choose a vacant slot to continue booking.</p>
+          <div class="map-footer">
+            <button class="book-button" id="book-selected" type="button" disabled>Book selected slot</button>
+          </div>
+        </section>
+      </section>
+
+      <p class="footnote">Availability updates every few seconds</p>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
