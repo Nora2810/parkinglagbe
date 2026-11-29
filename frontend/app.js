@@ -139,11 +139,15 @@
       : "No areas match these filters";
 
     const areaSlots = data.slots.filter((slot) => slot.area_id === state.selectedAreaId);
-    const groups = data.floor_groups.map((group) => {
-      const slots = areaSlots.filter((slot) => slot.floor === group.floor);
-      if (!slots.length) return "";
+    // The API returns one flat slot list; group it here for the map.
+    const floorOrder = (value) => value.toUpperCase() === "G" ? -1 : (Number(value) || 99);
+    const floors = [...new Set(areaSlots.map((slot) => slot.floor))]
+      .sort((a, b) => floorOrder(a) - floorOrder(b) || a.localeCompare(b));
+    const groups = floors.map((floor) => {
+      const slots = areaSlots.filter((slot) => slot.floor === floor);
       const vacant = slots.filter((slot) => slot.state === "vacant").length;
       const occupied = slots.filter((slot) => slot.state === "occupied").length;
+      const label = floor.toUpperCase() === "G" ? "Ground floor" : `Floor ${floor}`;
       const cards = slots.map((slot) => `
         <button type="button" class="slot slot--${slot.state} ${slot.id === state.selectedSlotId ? "is-selected" : ""}"
                 data-slot-id="${slot.id}" data-state="${slot.state}"
@@ -155,7 +159,7 @@
       return `
         <div class="floor-group">
           <div class="floor-head">
-            <h3 class="floor-name">${escapeHtml(group.label)}</h3>
+            <h3 class="floor-name">${escapeHtml(label)}</h3>
             <p class="floor-count">${vacant} vacant · ${occupied} occupied</p>
           </div>
           <div class="slot-grid">${cards}</div>

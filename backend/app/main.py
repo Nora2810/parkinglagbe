@@ -195,12 +195,6 @@ class ParkingSession(Base):
 # ---------------------------------------------------------------------------
 
 
-class AppliedFilters(BaseModel):
-    floor: str | None = None
-    slot_type: SlotType | None = None
-    area_id: int | None = None
-
-
 class FilterOptions(BaseModel):
     floors: list[str]
     types: list[SlotType]
@@ -214,14 +208,6 @@ class SlotAvailability(BaseModel):
     type: SlotType
     type_code: str
     state: AvailabilityState
-
-
-class FloorGroup(BaseModel):
-    floor: str
-    label: str
-    vacant: int
-    occupied: int
-    slots: list[SlotAvailability]
 
 
 class AreaAvailability(BaseModel):
@@ -246,14 +232,10 @@ class DashboardSummary(BaseModel):
 
 
 class DashboardResponse(BaseModel):
-    generated_at: datetime
     version: int
-    last_changed_at: datetime
-    filters: AppliedFilters
     summary: DashboardSummary
     areas: list[AreaAvailability]
     slots: list[SlotAvailability]
-    floor_groups: list[FloorGroup]
     options: FilterOptions
 
 
@@ -336,10 +318,6 @@ def _floor_sort_key(floor: str) -> tuple[int, int | str]:
     return (2, value)
 
 
-def _floor_label(floor: str) -> str:
-    return "Ground floor" if floor.strip().upper() == "G" else f"Floor {floor}"
-
-
 def _slot_query(filters: AvailabilityFilters):
     stmt = select(Slot, ParkingArea).join(ParkingArea, Slot.area_id == ParkingArea.id)
     if filters.floor:
@@ -389,7 +367,6 @@ def build_dashboard(
 
     area_meta: dict[int, ParkingArea] = {}
     area_counts: dict[int, dict[str, int]] = {}
-    floor_counts: dict[str, dict[str, int]] = {}
     slots: list[SlotAvailability] = []
 
     for slot, area in rows:
@@ -397,7 +374,6 @@ def build_dashboard(
             continue
         area_meta[slot.area_id] = area
         counts = area_counts.setdefault(slot.area_id, _empty_counts())
-        floor_counts.setdefault(slot.floor, _empty_counts())
 
         if slot.status == SlotStatus.MAINTENANCE.value:
             state = AvailabilityState.MAINTENANCE
@@ -406,12 +382,10 @@ def build_dashboard(
             state = AvailabilityState.OCCUPIED
             counts["bookable"] += 1
             counts["occupied"] += 1
-            floor_counts[slot.floor]["occupied"] += 1
         else:
             state = AvailabilityState.VACANT
             counts["bookable"] += 1
             counts["vacant"] += 1
-            floor_counts[slot.floor]["vacant"] += 1
 
         slot_type = SlotType(slot.slot_type)
         slots.append(SlotAvailability(
@@ -423,16 +397,6 @@ def build_dashboard(
         _area_dto(area_meta[area_id], counts)
         for area_id, counts in sorted(area_counts.items())
     ]
-    floor_groups = [
-        FloorGroup(
-            floor=floor,
-            label=_floor_label(floor),
-            vacant=counts["vacant"],
-            occupied=counts["occupied"],
-            slots=[slot for slot in slots if slot.floor == floor],
-        )
-        for floor, counts in sorted(floor_counts.items(), key=lambda item: _floor_sort_key(item[0]))
-    ]
     summary = DashboardSummary(
         bookable=sum(c["bookable"] for c in area_counts.values()),
         vacant=sum(c["vacant"] for c in area_counts.values()),
@@ -441,15 +405,10 @@ def build_dashboard(
         area_count=len(areas),
     )
     return DashboardResponse(
-        generated_at=now,
         version=availability_events.version,
-        last_changed_at=availability_events.last_changed_at,
-        filters=AppliedFilters(floor=filters.floor, slot_type=filters.slot_type,
-                               area_id=filters.area_id),
         summary=summary,
         areas=areas,
         slots=slots,
-        floor_groups=floor_groups,
         options=_options(db),
     )
 
@@ -508,27 +467,6 @@ def dashboard(
     area_id: Annotated[int | None, Query(ge=1)] = None,
 ) -> DashboardResponse:
     return build_dashboard(db, _filters(floor, slot_type, area_id))
-
-
-@app.get("/api/v1/availability/slots", response_model=list[SlotAvailability],
-         tags=["availability"])
-def slots(
-    db: Annotated[Session, Depends(get_db)],
-    floor: Annotated[str | None, Query(description="e.g. G, 1, 2")] = None,
-    slot_type: Annotated[SlotType | None, Query(alias="type")] = None,
-    area_id: Annotated[int | None, Query(ge=1)] = None,
-) -> list[SlotAvailability]:
-    return build_dashboard(db, _filters(floor, slot_type, area_id)).slots
-
-
-@app.get("/api/v1/availability/areas", response_model=list[AreaAvailability],
-         tags=["availability"])
-def areas(
-    db: Annotated[Session, Depends(get_db)],
-    floor: Annotated[str | None, Query(description="e.g. G, 1, 2")] = None,
-    slot_type: Annotated[SlotType | None, Query(alias="type")] = None,
-) -> list[AreaAvailability]:
-    return build_dashboard(db, _filters(floor, slot_type, None)).areas
 
 
 @app.post("/api/v1/availability/notify", response_model=NotifyResponse,

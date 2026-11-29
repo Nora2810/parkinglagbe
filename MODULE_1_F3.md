@@ -8,7 +8,8 @@ frame.
 
 - Live counts for **bookable / vacant / occupied / maintenance** slots.
 - **Area cards** with live vacancy, occupancy bar and bookable-slot count.
-- **Slot map** grouped by floor with vacant/occupied/maintenance states.
+- **Slot map** grouped by floor with vacant/occupied/maintenance states (the
+  API returns one flat `slots` list; the UI does the grouping).
 - **Filters** by floor (`G`, `1`, `2`, …), slot type (`Car`, `Bike`, `Electric`,
   `Handicap`) and area. Filters apply to the summary, area cards and slot map.
 - **Auto-refresh**: WebSocket push on connect, on change events, and every
@@ -47,9 +48,7 @@ Tests: `cd backend && python -m pytest -q`.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/api/v1/availability/dashboard` | Full snapshot: summary, areas, filtered slots, floor groups, filter options, `version`, `last_changed_at` |
-| GET | `/api/v1/availability/slots` | Filtered slot list only |
-| GET | `/api/v1/availability/areas` | Area summaries only |
+| GET | `/api/v1/availability/dashboard` | One snapshot: `version`, `summary`, `areas`, `slots`, `options` |
 | POST | `/api/v1/availability/notify` | Change hook for other modules (`{"reason": "vehicle-exit"}`) |
 | WS | `/api/v1/availability/ws` | Live snapshot on connect, on events, and every 5s |
 | GET | `/health` | Health check |

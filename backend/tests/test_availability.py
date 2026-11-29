@@ -155,20 +155,13 @@ def test_booking_status_window_and_open_session_control_occupancy(sample_db):
     assert next(s for s in with_session.slots if s.code == "A-1-01").state == AvailabilityState.OCCUPIED
 
 
-def test_rest_endpoints(client, sample_db):
+def test_dashboard_endpoint(client, sample_db):
     response = client.get("/api/v1/availability/dashboard", params={"floor": "G", "type": "Car"})
     assert response.status_code == 200
     data = response.json()
+    assert set(data) == {"version", "summary", "areas", "slots", "options"}
     assert all(slot["floor"] == "G" and slot["type"] == "Car" for slot in data["slots"])
     assert data["summary"]["maintenance"] == 1
-
-    areas = client.get("/api/v1/availability/areas")
-    assert areas.status_code == 200
-    assert len(areas.json()) == 2
-
-    slots = client.get("/api/v1/availability/slots", params={"area_id": 2})
-    assert slots.status_code == 200
-    assert all(slot["area_id"] == 2 for slot in slots.json())
 
 
 def test_websocket_pushes_on_connect_and_after_change(client, sample_db, monkeypatch):
