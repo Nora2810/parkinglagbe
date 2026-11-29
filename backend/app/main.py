@@ -19,7 +19,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Annotated
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Query, WebSocket, WebSocketDisconnect
@@ -445,14 +444,6 @@ app.add_middleware(
 )
 
 
-def _filters(
-    floor: str | None,
-    slot_type: SlotType | None,
-    area_id: int | None,
-) -> AvailabilityFilters:
-    return AvailabilityFilters(floor=floor, slot_type=slot_type, area_id=area_id)
-
-
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -461,12 +452,12 @@ def health() -> dict[str, str]:
 @app.get("/api/v1/availability/dashboard", response_model=DashboardResponse,
          tags=["availability"])
 def dashboard(
-    db: Annotated[Session, Depends(get_db)],
-    floor: Annotated[str | None, Query(description="e.g. G, 1, 2")] = None,
-    slot_type: Annotated[SlotType | None, Query(alias="type")] = None,
-    area_id: Annotated[int | None, Query(ge=1)] = None,
-) -> DashboardResponse:
-    return build_dashboard(db, _filters(floor, slot_type, area_id))
+    db: Session = Depends(get_db),
+    floor: str | None = None,
+    slot_type: SlotType | None = Query(None, alias="type"),
+    area_id: int | None = Query(None, ge=1),
+):
+    return build_dashboard(db, AvailabilityFilters(floor, slot_type, area_id))
 
 
 @app.post("/api/v1/availability/notify", response_model=NotifyResponse,
@@ -502,7 +493,7 @@ async def availability_ws(
             await websocket.close(code=1008, reason="Invalid slot type")
             return
 
-    filters = _filters(floor, slot_type, area_id)
+    filters = AvailabilityFilters(floor, slot_type, area_id)
     queue = await availability_events.subscribe()
     try:
         while True:
