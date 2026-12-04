@@ -1,0 +1,395 @@
+"""Abrar Zaheen (22301170): availability and booking conflict features."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import Enum
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from app.database import get_db, utcnow
+
+router = APIRouter(prefix="/api/v1")
+
+
+class SlotType(str, Enum):
+    CAR = "Car"
+    BIKE = "Bike"
+    ELECTRIC = "Electric"
+    HANDICAP = "Handicap"
+
+    @property
+    def short_code(self) -> str:
+        return {self.CAR: "CAR", self.BIKE: "BIKE", self.ELECTRIC: "EV", self.HANDICAP: "HC"}[self]
+
+
+class SlotStatus(str, Enum):
+    ACTIVE = "active"
+    MAINTENANCE = "maintenance"
+
+
+class AvailabilityState(str, Enum):
+    VACANT = "vacant"
+    OCCUPIED = "occupied"
+    MAINTENANCE = "maintenance"
+
+
+class FilterOptions(BaseModel):
+    floors: list[str]
+    types: list[SlotType]
+
+
+class SlotAvailability(BaseModel):
+    id: int
+    code: str
+    area_id: int
+    floor: str
+    type: SlotType
+    type_code: str
+    state: AvailabilityState
+
+
+class AreaAvailability(BaseModel):
+    id: int
+    name: str
+    address: str | None
+    latitude: float | None = None
+    longitude: float | None = None
+    bookable: int
+    vacant: int
+    occupied: int
+    maintenance: int
+    occupancy_percent: int
+
+
+class DashboardSummary(BaseModel):
+    bookable: int
+    vacant: int
+    occupied: int
+    maintenance: int
+    area_count: int
+
+
+class DashboardResponse(BaseModel):
+    summary: DashboardSummary
+    areas: list[AreaAvailability]
+    slots: list[SlotAvailability]
+    options: FilterOptions
+
+
+class BookingRequest(BaseModel):
+    slot_id: int = Field(gt=0)
+    vehicle_plate: str = Field(min_length=2, max_length=30)
+    start_at: datetime
+    end_at: datetime
+
+
+class BookingTimeUpdate(BaseModel):
+    start_at: datetime
+    end_at: datetime
+
+
+class BookingResponse(BaseModel):
+    id: int
+    slot_id: int
+    slot_code: str
+    vehicle_plate: str
+    start_at: datetime
+    end_at: datetime
+    status: str
+
+
+@dataclass(frozen=True)
+class AvailabilityFilters:
+    floor: str | None = None
+    slot_type: SlotType | None = None
+    area_id: int | None = None
+
+
+def _floor_sort_key(floor: str) -> tuple[int, int | str]:
+    value = floor.strip().upper()
+    if value == "G":
+        return (0, 0)
+    if value.isdigit():
+        return (1, int(value))
+    return (2, value)
+
+
+def _cursor_rows(cursor, sql: str, params: tuple = ()) -> list[dict]:
+    cursor.execute(sql, params)
+    return list(cursor.fetchall())
+
+
+def build_dashboard(db, filters: AvailabilityFilters | None = None,
+                    now: datetime | None = None) -> DashboardResponse:
+    """Return filtered area counts and per-slot availability states."""
+    filters = filters or AvailabilityFilters()
+    now = now or utcnow()
+    where = ["a.is_active = 1"]
+    params: list[object] = []
+    if filters.floor:
+        where.append("LOWER(s.floor) = LOWER(%s)")
+        params.append(filters.floor)
+    if filters.slot_type:
+        where.append("s.slot_type = %s")
+        params.append(filters.slot_type.value)
+    if filters.area_id:
+        where.append("s.area_id = %s")
+        params.append(filters.area_id)
+
+    cursor = db.cursor(dictionary=True)
+    try:
+        rows = _cursor_rows(cursor, f"""
+            SELECT s.id, s.code, s.area_id, s.floor, s.slot_type, s.status AS slot_status,
+                   a.name AS area_name, a.address, a.latitude, a.longitude
+            FROM slots s JOIN parking_areas a ON a.id = s.area_id
+            WHERE {' AND '.join(where)}
+            ORDER BY a.name, s.floor, s.code
+        """, tuple(params))
+        occupied_rows = _cursor_rows(cursor, """
+            SELECT slot_id FROM parking_sessions
+            WHERE exit_at IS NULL OR status = 'active'
+            UNION
+            SELECT slot_id FROM bookings
+            WHERE status IN ('pending', 'confirmed') AND start_at <= %s AND end_at > %s
+        """, (now, now))
+        occupied_ids = {int(row["slot_id"]) for row in occupied_rows}
+        option_rows = _cursor_rows(cursor, """
+            SELECT DISTINCT s.floor, s.slot_type FROM slots s
+            JOIN parking_areas a ON a.id = s.area_id WHERE a.is_active = 1
+        """)
+    finally:
+        cursor.close()
+
+    area_info: dict[int, dict] = {}
+    counts: dict[int, dict[str, int]] = {}
+    slots: list[SlotAvailability] = []
+    for row in rows:
+        area_id = int(row["area_id"])
+        area_info[area_id] = row
+        count = counts.setdefault(area_id, {
+            "bookable": 0, "vacant": 0, "occupied": 0, "maintenance": 0,
+        })
+        if row["slot_status"] == SlotStatus.MAINTENANCE.value:
+            state = AvailabilityState.MAINTENANCE
+            count["maintenance"] += 1
+        elif int(row["id"]) in occupied_ids:
+            state = AvailabilityState.OCCUPIED
+            count["bookable"] += 1
+            count["occupied"] += 1
+        else:
+            state = AvailabilityState.VACANT
+            count["bookable"] += 1
+            count["vacant"] += 1
+
+        slot_type = SlotType(row["slot_type"])
+        slots.append(SlotAvailability(
+            id=int(row["id"]), code=row["code"], area_id=area_id, floor=row["floor"],
+            type=slot_type, type_code=slot_type.short_code, state=state,
+        ))
+
+    areas = []
+    for area_id, count in sorted(counts.items()):
+        row = area_info[area_id]
+        bookable = count["bookable"]
+        areas.append(AreaAvailability(
+            id=area_id, name=row["area_name"], address=row["address"],
+            latitude=row["latitude"], longitude=row["longitude"], **count,
+            occupancy_percent=round(count["occupied"] / bookable * 100) if bookable else 0,
+        ))
+
+    return DashboardResponse(
+        summary=DashboardSummary(
+            bookable=sum(area.bookable for area in areas),
+            vacant=sum(area.vacant for area in areas),
+            occupied=sum(area.occupied for area in areas),
+            maintenance=sum(area.maintenance for area in areas),
+            area_count=len(areas),
+        ),
+        areas=areas,
+        slots=slots,
+        options=FilterOptions(
+            floors=sorted({row["floor"] for row in option_rows}, key=_floor_sort_key),
+            types=sorted({SlotType(row["slot_type"]) for row in option_rows}, key=lambda item: item.value),
+        ),
+    )
+
+
+def normalize_datetime(value: datetime) -> datetime:
+    """Store request timestamps as naive UTC values for MySQL DATETIME."""
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def validate_booking_window(start_at: datetime, end_at: datetime) -> None:
+    if start_at <= utcnow():
+        raise HTTPException(status_code=422, detail="Booking start time must be in the future.")
+    if end_at <= start_at:
+        raise HTTPException(status_code=422, detail="Booking end time must be after its start time.")
+
+
+def lock_bookable_slot(cursor, slot_id: int) -> dict | None:
+    """Lock the slot row while validating and saving its booking."""
+    cursor.execute("""
+        SELECT s.id, s.code, s.area_id, s.slot_type
+        FROM slots s JOIN parking_areas a ON a.id = s.area_id
+        WHERE s.id = %s AND s.status = 'active' AND a.is_active = 1
+        FOR UPDATE
+    """, (slot_id,))
+    return cursor.fetchone()
+
+
+def find_booking_conflict(cursor, slot_id: int, start_at: datetime, end_at: datetime,
+                          exclude_booking_id: int | None = None) -> bool:
+    """Half-open intervals allow one booking to start when another ends."""
+    sql = """
+        SELECT id FROM bookings
+        WHERE slot_id = %s
+          AND status IN ('pending', 'confirmed')
+          AND start_at < %s AND end_at > %s
+    """
+    params: list[object] = [slot_id, end_at, start_at]
+    if exclude_booking_id is not None:
+        sql += " AND id <> %s"
+        params.append(exclude_booking_id)
+    cursor.execute(sql + " LIMIT 1", tuple(params))
+    return cursor.fetchone() is not None
+
+
+def find_alternative_slots(cursor, slot: dict, start_at: datetime,
+                           end_at: datetime) -> list[dict]:
+    """Find same-type free slots for the requested window; prefer its area."""
+    cursor.execute("""
+        SELECT s.id, s.code, s.floor, a.name AS area_name
+        FROM slots s JOIN parking_areas a ON a.id = s.area_id
+        WHERE s.slot_type = %s AND s.id <> %s
+          AND s.status = 'active' AND a.is_active = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM bookings b
+              WHERE b.slot_id = s.id
+                AND b.status IN ('pending', 'confirmed')
+                AND b.start_at < %s AND b.end_at > %s
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM parking_sessions p
+              WHERE p.slot_id = s.id AND p.entry_at < %s
+                AND (p.exit_at IS NULL OR p.exit_at > %s)
+          )
+        ORDER BY (s.area_id = %s) DESC, a.name, s.floor, s.code
+    """, (slot["slot_type"], slot["id"], end_at, start_at,
+          end_at, start_at, slot["area_id"]))
+    return list(cursor.fetchall())
+
+
+def booking_conflict_error(cursor, slot: dict, start_at: datetime,
+                           end_at: datetime) -> HTTPException:
+    return HTTPException(status_code=409, detail={
+        "message": "This slot is already booked for part or all of that time window.",
+        "alternatives": find_alternative_slots(cursor, slot, start_at, end_at),
+    })
+
+
+@router.get("/availability/dashboard", response_model=DashboardResponse,
+            tags=["availability"])
+def dashboard(floor: str | None = None,
+              slot_type: SlotType | None = Query(None, alias="type"),
+              area_id: int | None = Query(None, ge=1)):
+    db = get_db()
+    try:
+        return build_dashboard(db, AvailabilityFilters(floor, slot_type, area_id))
+    finally:
+        db.close()
+
+
+@router.post("/bookings", response_model=BookingResponse, status_code=201,
+             tags=["bookings"])
+def create_booking(request: BookingRequest) -> BookingResponse:
+    start_at = normalize_datetime(request.start_at)
+    end_at = normalize_datetime(request.end_at)
+    plate = request.vehicle_plate.strip().upper()
+    if len(plate) < 2:
+        raise HTTPException(status_code=422, detail="Vehicle plate is required.")
+    validate_booking_window(start_at, end_at)
+
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        slot = lock_bookable_slot(cursor, request.slot_id)
+        if slot is None:
+            raise HTTPException(status_code=404, detail="Active parking slot not found.")
+        if find_booking_conflict(cursor, slot["id"], start_at, end_at):
+            raise booking_conflict_error(cursor, slot, start_at, end_at)
+
+        now = utcnow()
+        cursor.execute("""
+            INSERT INTO bookings
+                (slot_id, vehicle_plate, start_at, end_at, status, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, 'pending', %s, %s)
+        """, (slot["id"], plate, start_at, end_at, now, now))
+        booking_id = cursor.lastrowid
+        db.commit()
+        return BookingResponse(
+            id=booking_id, slot_id=slot["id"], slot_code=slot["code"],
+            vehicle_plate=plate, start_at=start_at, end_at=end_at, status="pending",
+        )
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()
+
+
+@router.put("/bookings/{booking_id}", response_model=BookingResponse,
+            tags=["bookings"])
+def update_booking(booking_id: int, request: BookingTimeUpdate) -> BookingResponse:
+    start_at = normalize_datetime(request.start_at)
+    end_at = normalize_datetime(request.end_at)
+    validate_booking_window(start_at, end_at)
+
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT id, slot_id, vehicle_plate, start_at, end_at, status
+            FROM bookings WHERE id = %s FOR UPDATE
+        """, (booking_id,))
+        booking = cursor.fetchone()
+        if booking is None:
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        if booking["status"] not in ("pending", "confirmed"):
+            raise HTTPException(status_code=409, detail="Only pending or confirmed bookings can be changed.")
+        if booking["start_at"] <= utcnow():
+            raise HTTPException(status_code=409, detail="A booking cannot be changed after it has started.")
+
+        slot = lock_bookable_slot(cursor, booking["slot_id"])
+        if slot is None:
+            raise HTTPException(status_code=409, detail="This booking's slot is inactive or in maintenance.")
+        if find_booking_conflict(cursor, slot["id"], start_at, end_at, booking_id):
+            raise booking_conflict_error(cursor, slot, start_at, end_at)
+
+        cursor.execute("""
+            UPDATE bookings SET start_at = %s, end_at = %s, updated_at = %s
+            WHERE id = %s
+        """, (start_at, end_at, utcnow(), booking_id))
+        db.commit()
+        return BookingResponse(
+            id=booking_id, slot_id=slot["id"], slot_code=slot["code"],
+            vehicle_plate=booking["vehicle_plate"], start_at=start_at,
+            end_at=end_at, status=booking["status"],
+        )
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()

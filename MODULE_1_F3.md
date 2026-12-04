@@ -31,18 +31,32 @@ connection. Parameter placeholders (`%s`) are used for input values. This keeps
 the SQL visible and follows the approach Abrar has used in earlier projects.
 
 SQLAlchemy models and sessions are not used. The app creates its tables with
-`CREATE TABLE IF NOT EXISTS` statements in `backend/app/main.py`; no migration
-tool is currently configured. The database itself must exist before starting
-the app. Local SQLite fallback is not supported by this direct MySQL approach.
-An ignored `backend/parkinglagbe.db` from the old SQLite version remains as the
-source of the initial local sample data. The app now reads and writes MySQL.
+`CREATE TABLE IF NOT EXISTS` statements in `backend/app/database.py`; no
+migration tool is currently configured. The MySQL database itself must exist
+before starting the app. Local SQLite fallback is not supported.
 
-The current backend is still concentrated in `backend/app/main.py`. Database
-setup, SQL queries, Pydantic schemas, and API routes are kept together for now.
-The endpoints use the same direct SQL style as Abrar's
-earlier projects. There is no separate repository or service layer. If the
-backend grows, these parts can be separated later without changing the database
-approach.
+## Backend file structure
+
+- `backend/app/main.py` is the core: it creates the FastAPI app and registers
+  each member's router.
+- `backend/app/database.py` contains shared MySQL connection and table setup.
+- `backend/app/members/member_3.py` contains Abrar's availability and booking
+  conflict routes, SQL, and request/response schemas.
+- Other members can add `member_1.py`, `member_2.py`, or `member_4.py` when
+  their feature code is ready, then register its router in `main.py`.
+
+This keeps each member's routes and SQL in their own file while sharing one
+database connection function and one core app. SQL remains parameterized and
+written directly with `mysql.connector`.
+
+### Feature ownership
+
+| Member | Assigned features | Router file |
+| --- | --- | --- |
+| 1 (23201263) | Vehicle registration; slot pre-booking | `members/member_1.py` when implemented |
+| 2 (23201567) | Slot administration; nearest-slot assignment | `members/member_2.py` when implemented |
+| 3 (22301170) | Live availability; booking conflict detection | `members/member_3.py` |
+| 4 (23201568) | Vehicle parking history; booking modification/cancellation | `members/member_4.py` when implemented |
 
 ## Module 1, Feature 3: Availability dashboard
 
@@ -118,20 +132,20 @@ From `parkinglagbe/backend`:
 python -m venv venv
 venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-Copy-Item .env.example .env
 ```
 
-Create a MySQL database matching `DB_NAME` in `.env`, then set `DB_HOST`,
-`DB_PORT`, `DB_USER`, and `DB_PASSWORD`. Do not commit `.env` or real database
-credentials. Start the API (the app creates its tables on startup):
+Create `backend/.env` with `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and
+`DB_NAME`. Create the MySQL database matching `DB_NAME`. Do not commit `.env`
+or real database credentials. Start the API (the app creates its tables on
+startup):
 
 ```powershell
 python -m app.main
 ```
 
-The local MySQL database currently contains the starter records copied from the
-old SQLite database: 4 areas, 120 slots, 55 bookings, and 28 parking sessions.
-On a fresh setup, the app creates empty tables and inserts no sample rows.
+The local MySQL database currently contains 4 areas, 120 slots, 55 bookings,
+and 28 parking sessions copied from the old sample database. On a fresh setup,
+the app creates empty tables and inserts no sample rows.
 
 Serve the static frontend from `parkinglagbe/frontend` with any static file
 server. The default API URL is `http://127.0.0.1:8000`; it can be overridden
@@ -140,8 +154,9 @@ loads.
 
 ## Files
 
-- `backend/app/main.py`: MySQL connection, table setup, SQL, schemas, routes,
-  and dashboard logic.
+- `backend/app/main.py`: core FastAPI app and router registration.
+- `backend/app/database.py`: shared MySQL connection and table setup.
+- `backend/app/members/member_3.py`: availability and booking conflict features.
 - `backend/requirements.txt`: FastAPI, MySQL Connector, dotenv, and Uvicorn.
 - `frontend/index.html`, `frontend/styles.css`, `frontend/app.js`: dashboard UI.
 
