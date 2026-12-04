@@ -120,9 +120,19 @@
         message.textContent = typeof detail === "string" ? detail : "The booking could not be saved. Check your times and try again.";
         return;
       }
+      const successfulSlot = slotId === slot.id
+        ? slot
+        : alternatives.find((item) => Number(item.id) === Number(slotId));
       sessionStorage.removeItem(STORAGE_KEY);
-      sessionStorage.setItem("parkinglagbe.bookingSuccess", `Booking ${result.id} saved for ${result.slot_code}.`);
-      window.location.href = "availability.html";
+      sessionStorage.setItem("parkinglagbe.bookingResolved", JSON.stringify({
+        booking: result,
+        slot: { ...slot, ...(successfulSlot || {}), code: result.slot_code },
+        area: successfulSlot?.area_name ? { name: successfulSlot.area_name } : area,
+        vehiclePlate: data.vehiclePlate,
+        startAt: dateOf(startAt).toISOString(),
+        endAt: dateOf(endAt).toISOString(),
+      }));
+      window.location.href = "booking-resolved.html";
     } catch (error) {
       console.error("Booking request failed:", error);
       message.textContent = "Could not reach the booking service. Check the backend and try again.";

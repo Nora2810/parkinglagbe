@@ -80,7 +80,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div class="toast" id="success-toast" role="status" aria-live="polite"></div>
 
   <dialog class="booking-dialog" id="booking-dialog" aria-labelledby="booking-title">
     <form id="booking-form">
@@ -111,16 +110,6 @@
   </dialog>
 
   <script src="../../core/api.js"></script>
-  <script>
-    const successMessage = sessionStorage.getItem("parkinglagbe.bookingSuccess");
-    if (successMessage) {
-      sessionStorage.removeItem("parkinglagbe.bookingSuccess");
-      const toast = document.getElementById("success-toast");
-      toast.textContent = successMessage;
-      toast.classList.add("is-visible");
-      window.setTimeout(() => toast.classList.remove("is-visible"), 4200);
-    }
-  </script>
   <script src="availability.js"></script>
 </body>
 </html>

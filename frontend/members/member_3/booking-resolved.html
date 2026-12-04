@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Booking resolved | ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../core/main.css">
+  <link rel="stylesheet" href="booking-resolved.css">
+</head>
+<body class="resolved-page">
+  <header class="resolved-header">
+    <a class="brand" href="availability.html" aria-label="ParkingLagbe? availability">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name">ParkingLagbe?</span>
+    </a>
+    <span class="role">Driver · D</span>
+  </header>
+
+  <main class="resolved-main">
+    <p class="eyebrow">BOOKING · STEP 1 OF 2 · CHOOSE TIME</p>
+    <h1>Book a slot</h1>
+    <section class="resolved-alert" role="status">
+      <span class="success-icon" aria-hidden="true">✓</span>
+      <div>
+        <h2 id="success-title">No conflict on your slot</h2>
+        <p id="success-description">Your requested time is free.</p>
+      </div>
+    </section>
+
+    <div class="resolved-layout" id="resolved-layout">
+      <div class="resolved-left">
+        <section class="booking-card">
+          <h2>Your booking</h2>
+          <dl class="booking-details">
+            <div><dt>Vehicle</dt><dd id="booking-vehicle">—</dd></div>
+            <div><dt>Area</dt><dd id="booking-area">—</dd></div>
+            <div><dt>Date</dt><dd id="booking-date">—</dd></div>
+            <div><dt>Slot</dt><dd id="booking-slot">—</dd></div>
+            <div class="time-field"><dt>Start time</dt><dd id="booking-start">—</dd></div>
+            <div class="time-field"><dt>End time</dt><dd id="booking-end">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="timeline-card" aria-labelledby="timeline-title">
+          <div class="timeline-heading">
+            <h2 id="timeline-title">Slot availability</h2>
+            <p>No overlap</p>
+          </div>
+          <div class="timeline-labels" aria-hidden="true"><span>12 PM</span><span>2 PM</span><span>4 PM</span><span>6 PM</span><span>8 PM</span></div>
+          <div class="timeline-track" id="timeline-track" aria-label="Your booking time on the slot timeline"></div>
+        </section>
+      </div>
+
+      <aside class="fee-card" aria-labelledby="fee-title">
+        <p class="field-label">FEE BREAKDOWN</p>
+        <h2 id="fee-title">Before you pay</h2>
+        <dl class="fee-lines">
+          <div><dt>Duration</dt><dd id="fee-duration">—</dd></div>
+          <div><dt>Hourly rate</dt><dd>Set by host</dd></div>
+          <div><dt>Subtotal</dt><dd>Calculated after rates are configured</dd></div>
+        </dl>
+        <div class="voucher">
+          <label for="voucher-code">DISCOUNT VOUCHER</label>
+          <div><input id="voucher-code" type="text" placeholder="Enter code" disabled><button type="button" disabled>Apply</button></div>
+        </div>
+        <div class="fee-total"><span>Estimated total</span><strong>—</strong></div>
+        <button class="pay-button" type="button" disabled title="Payment becomes available after host rates and the payment gateway are connected">Payment setup pending</button>
+        <div class="payment-status" aria-label="Pending payment, confirmed after payment is verified">
+          <span class="pending-badge">PENDING</span><span class="status-arrow">→</span><span class="confirmed-badge">CONFIRMED</span><span class="verified-copy">after payment is verified</span>
+        </div>
+        <a class="availability-link" href="availability.html">← Back to live availability</a>
+      </aside>
+    </div>
+  </main>
+
+  <script src="booking-resolved.js"></script>
+</body>
+</html>

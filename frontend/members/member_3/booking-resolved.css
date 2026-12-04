@@ -1,0 +1,66 @@
+.resolved-page { min-height: 100vh; background: #f2f2ec; }
+.resolved-header { width: min(100% - 80px, 1360px); height: 64px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; }
+.resolved-header .brand { display: inline-flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+.resolved-header .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: #1a3d2e; color: #d9ff5a; font-size: 18px; font-weight: 800; }
+.resolved-header .brand-name { font-size: 18px; font-weight: 800; }
+.resolved-header .role { color: #4d5f55; font-size: 12px; font-weight: 700; }
+.resolved-main { width: min(100% - 80px, 1360px); margin: 28px auto 64px; }
+.resolved-main > .eyebrow { margin: 0 0 8px; color: #4d5f55; font: 500 10px "JetBrains Mono", monospace; letter-spacing: .3px; }
+.resolved-main > h1 { margin: 0 0 32px; color: #14281f; font-size: 42px; line-height: 1.15; font-weight: 800; letter-spacing: -1px; }
+.resolved-alert { display: flex; align-items: center; gap: 18px; min-height: 94px; margin-bottom: 16px; padding: 18px; border: 1px solid #b5d85a; border-radius: 18px; background: #e6f7b8; }
+.success-icon { display: grid; place-items: center; flex: 0 0 42px; height: 42px; border-radius: 50%; background: #1a3d2e; color: #d9ff5a; font-size: 24px; font-weight: 800; }
+.resolved-alert h2 { margin: 0 0 3px; color: #14281f; font-size: 17px; font-weight: 800; }
+.resolved-alert p { margin: 0; color: #4d5f55; font-size: 13px; }
+.resolved-layout { display: grid; grid-template-columns: minmax(0, 1.48fr) minmax(380px, 1fr); gap: 36px; align-items: stretch; }
+.resolved-left { display: grid; align-content: start; gap: 14px; }
+.booking-card, .timeline-card, .fee-card { border: 1px solid #e2e2d8; border-radius: 18px; background: #fff; }
+.booking-card { padding: 20px 24px 24px; }
+.booking-card h2, .timeline-heading h2 { margin: 0; color: #14281f; font-size: 20px; font-weight: 800; }
+.booking-details { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 34px; margin: 16px 0 0; }
+.booking-details > div { min-width: 0; }
+.booking-details dt, .field-label { margin: 0 0 7px; color: #4d5f55; font: 500 9px "JetBrains Mono", monospace; letter-spacing: .3px; text-transform: uppercase; }
+.booking-details dd { overflow: hidden; margin: 0; padding: 10px 11px; border: 1px solid #e2e2d8; border-radius: 9px; background: #f7f7f2; color: #14281f; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.booking-details .time-field dd { border-color: #1f7a4d; background: #e6f7b8; }
+.timeline-card { min-height: 330px; padding: 20px 24px; }
+.timeline-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.timeline-heading h2 { font-size: 18px; }
+.timeline-heading p { margin: 0; color: #1f7a4d; font-size: 10px; font-weight: 700; }
+.timeline-labels { display: flex; justify-content: space-between; margin: 18px 0 8px; color: #4d5f55; font: 500 9px "JetBrains Mono", monospace; }
+.timeline-track { position: relative; min-height: 120px; overflow: hidden; border: 1px solid #e2e2d8; border-radius: 10px; background: #f7f7f2; }
+.timeline-request { position: absolute; top: 44px; min-width: 80px; height: 38px; padding: 11px 10px; overflow: hidden; border: 1px solid #1a3d2e; border-radius: 9px; background: #d9ff5a; color: #14281f; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.fee-card { min-height: 648px; padding: 24px; }
+.fee-card > .field-label { margin-bottom: 8px; }
+.fee-card > h2 { margin: 0 0 38px; color: #14281f; font-size: 25px; font-weight: 800; }
+.fee-lines { margin: 0; }
+.fee-lines > div { display: flex; justify-content: space-between; gap: 16px; padding: 16px 0; border-bottom: 1px solid #e2e2d8; }
+.fee-lines dt { color: #4d5f55; font-size: 12px; font-weight: 600; }
+.fee-lines dd { margin: 0; color: #14281f; font-size: 12px; font-weight: 700; text-align: right; }
+.voucher { margin-top: 36px; }
+.voucher label { display: block; margin-bottom: 8px; color: #4d5f55; font: 500 9px "JetBrains Mono", monospace; letter-spacing: .3px; }
+.voucher > div { display: flex; gap: 12px; }
+.voucher input { width: 0; flex: 1; height: 44px; padding: 0 12px; border: 1px solid #e2e2d8; border-radius: 10px; background: #f7f7f2; color: #4d5f55; font: 12px Manrope, sans-serif; }
+.voucher button { min-width: 100px; border: 1px solid #e2e2d8; border-radius: 22px; background: #fff; color: #14281f; font: 700 11px Manrope, sans-serif; }
+.fee-total { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 40px; padding-top: 22px; border-top: 1px solid #e2e2d8; color: #14281f; font-size: 13px; font-weight: 700; }
+.fee-total strong { font-size: 27px; font-weight: 800; }
+.pay-button { width: 100%; height: 42px; margin-top: 24px; border: 0; border-radius: 22px; background: #d9ff5a; color: #14281f; font: 700 12px Manrope, sans-serif; }
+.pay-button:disabled, .voucher button:disabled, .voucher input:disabled { cursor: not-allowed; opacity: .72; }
+.payment-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.pending-badge, .confirmed-badge { padding: 6px 10px; border-radius: 14px; font: 700 8px "JetBrains Mono", monospace; }
+.pending-badge { background: #fff3cd; color: #6b4f00; }
+.confirmed-badge { background: #e6f7b8; color: #14281f; }
+.status-arrow { color: #4d5f55; font-weight: 700; }
+.verified-copy { color: #4d5f55; font-size: 9px; }
+.availability-link { display: block; width: fit-content; margin: 26px auto 0; color: #1f7a4d; font-size: 11px; font-weight: 700; text-decoration: none; }
+.availability-link:hover { text-decoration: underline; }
+.resolved-empty { grid-column: 1 / -1; padding: 24px; border: 1px solid #e2e2d8; border-radius: 14px; background: #fff; color: #4d5f55; font-size: 13px; }
+@media (max-width: 980px) { .resolved-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; } .fee-card { min-height: 0; } }
+@media (max-width: 620px) {
+  .resolved-header, .resolved-main { width: calc(100% - 32px); }
+  .resolved-main { margin-top: 24px; }
+  .resolved-main > h1 { font-size: 34px; }
+  .resolved-alert { align-items: flex-start; }
+  .resolved-alert h2 { font-size: 15px; }
+  .booking-details { gap: 12px; }
+  .booking-card, .timeline-card, .fee-card { padding: 18px; }
+  .fee-card > h2 { margin-bottom: 24px; }
+}

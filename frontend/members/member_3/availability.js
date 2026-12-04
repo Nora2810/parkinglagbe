@@ -152,10 +152,16 @@
         return;
       }
 
-      el("booking-dialog").close();
-      showToast(`Booking ${result.id} saved. Select this slot again with overlapping times to test conflict detection.`);
-      state.bookingSlot = null;
-      loadDashboard();
+      const selectedArea = state.snapshot?.areas.find((item) => item.id === state.bookingSlot.area_id) || null;
+      sessionStorage.setItem("parkinglagbe.bookingResolved", JSON.stringify({
+        booking: result,
+        slot: state.bookingSlot,
+        area: selectedArea,
+        vehiclePlate: plate,
+        startAt: new Date(startValue).toISOString(),
+        endAt: new Date(endValue).toISOString(),
+      }));
+      window.location.href = "booking-resolved.html";
     } catch (error) {
       el("booking-message").textContent = "Could not reach the booking service. Try again.";
       console.error("Booking request failed:", error);
