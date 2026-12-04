@@ -9,10 +9,10 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import inspect, select
 
-import app.models  # noqa: F401
-from app.core.database import SessionLocal, engine
-from app.core.security import hash_password
-from app.models import (
+import backend.app.models  # noqa: F401
+from backend.app.migration_db import SessionLocal, engine
+from backend.app.security import hash_password
+from backend.app.models import (
     Booking,
     BookingStatus,
     DiscountType,

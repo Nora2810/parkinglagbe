@@ -2,9 +2,9 @@ from logging.config import fileConfig
 
 from alembic import context
 
-import app.models  # noqa: F401  (registers all tables on Base.metadata)
-from app.core.config import settings
-from app.core.database import Base, engine, ensure_database
+import backend.app.models  # noqa: F401  (registers all tables on Base.metadata)
+from backend.app.config import settings
+from backend.app.migration_db import Base, engine, ensure_database
 
 config = context.config
 if config.config_file_name is not None:

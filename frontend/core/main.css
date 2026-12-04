@@ -1,0 +1,36 @@
+:root {
+  color-scheme: light;
+  font-family: Manrope, system-ui, sans-serif;
+  color: #14281f;
+  background: #f2f2ec;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; min-height: 100vh; }
+
+.home-page { display: grid; place-items: center; padding: 24px; }
+
+.home-card {
+  width: min(100%, 620px);
+  padding: 40px;
+  border: 1px solid #e2e2d8;
+  border-radius: 20px;
+  background: #fff;
+}
+
+.eyebrow { color: #1f7a4d; font-size: 12px; font-weight: 800; letter-spacing: .12em; }
+
+.home-card h1 { margin: 12px 0; font-size: clamp(28px, 5vw, 42px); }
+
+.feature-link {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 28px;
+  padding: 18px;
+  border-radius: 12px;
+  background: #1a3d2e;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
