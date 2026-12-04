@@ -1,86 +1,157 @@
-# Module 1 F3 — Real-Time Availability Dashboard & Slot Filters
+# Abrar Zaheen (22301170): Feature Implementation Notes
 
-Implemented by Abrar Zaheen (22301170). Full stack: FastAPI backend + static
-HTML/CSS/JS frontend aligned with the team's Figma **Availability Dashboard**
-frame.
+This document explains the implementation approach and current status of the
+features assigned to Abrar Zaheen (22301170):
 
-## What is implemented
+1. Module 1, Feature 3: Real-Time Availability Dashboard & Slot Filters.
+2. Module 2, Feature 3: Booking Conflict Detection.
 
-- Live counts for **bookable / vacant / occupied / maintenance** slots.
-- **Area cards** with live vacancy, occupancy bar and bookable-slot count.
-- **Slot map** grouped by floor with vacant/occupied/maintenance states (the
-  API returns one flat `slots` list; the UI does the grouping).
-- **Filters** by floor (`G`, `1`, `2`, …), slot type (`Car`, `Bike`, `Electric`,
-  `Handicap`) and area. Filters apply to the summary, area cards and slot map.
-- **Auto-refresh**: WebSocket push on connect, on change events, and every
-  5 seconds; HTTP polling fallback when the socket is offline.
-- Maintenance slots are excluded from bookable/vacant/occupied counts.
-- A slot is **occupied** when it has an open parking session *or* a
-  pending/confirmed booking covering the current instant. Back-to-back and
-  future/past/cancelled bookings do not occupy the slot.
+## Current status
 
-## Run locally
-
-```bash
-cd parkinglagbe/backend
-python -m venv venv
-venv\Scripts\activate            # or: source venv/bin/activate
-pip install -r requirements.txt -r requirements-dev.txt
-copy .env.example .env           # MySQL in production; SQLite works locally if omitted
-py -3 -m app.main --seed --force # demo data matching the Figma numbers
-py -3 -m app.main                # start the API on http://127.0.0.1:8000
-```
-
-Serve the dashboard from `parkinglagbe/frontend` (any static server):
-
-```bash
-cd parkinglagbe/frontend
-python -m http.server 5500
-# open http://127.0.0.1:5500/  (API defaults to http://127.0.0.1:8000)
-```
-
-Override the API origin with `?api=https://your-api` or
-`window.PARKINGLAGBE_API_BASE` before `app.js` loads.
-
-Tests: `cd backend && python -m pytest -q`.
-
-## API
-
-| Method | Path | Description |
+| Feature | Status | Notes |
 | --- | --- | --- |
-| GET | `/api/v1/availability/dashboard` | One snapshot: `version`, `summary`, `areas`, `slots`, `options` |
-| POST | `/api/v1/availability/notify` | Change hook for other modules (`{"reason": "vehicle-exit"}`) |
-| WS | `/api/v1/availability/ws` | Live snapshot on connect, on events, and every 5s |
-| GET | `/health` | Health check |
+| Module 1, Feature 3 | Implemented in the current code | Dashboard API, filters, area counts, five-second HTTP refresh, and static UI are present. |
+| Module 2, Feature 3 | Implemented | Create and update endpoints check overlaps, allow back-to-back windows, and return same-area/type alternatives on conflict. |
 
-Query parameters (REST and WS): `floor`, `type`, `area_id`. Example:
-`GET /api/v1/availability/dashboard?floor=G&type=Electric&area_id=1`.
+The dashboard booking form creates pending bookings and reports conflicts with
+alternative slots. Payment confirmation and account authentication are outside
+this feature.
 
-## Integration for Modules 2 / 3 / 4
+## Technology and database approach
 
-After committing a booking, entry, exit or slot-status change, publish an event
-so every dashboard client refreshes immediately:
+- Backend API: FastAPI.
+- Frontend: static HTML, CSS, and JavaScript.
+- Database: MySQL.
+- Database access: `mysql.connector` with direct SQL statements.
+- Request and response validation: Pydantic models.
 
-```python
-from app.main import availability_events
+The backend uses the MySQL Connector directly instead of SQLAlchemy. Each
+request opens a MySQL connection, executes parameterized SQL, and closes the
+connection. Parameter placeholders (`%s`) are used for input values. This keeps
+the SQL visible and follows the approach Abrar has used in earlier projects.
 
-await availability_events.publish("booking-created")   # or vehicle-entry / vehicle-exit
+SQLAlchemy models and sessions are not used. The app creates its tables with
+`CREATE TABLE IF NOT EXISTS` statements in `backend/app/main.py`; no migration
+tool is currently configured. The database itself must exist before starting
+the app. Local SQLite fallback is not supported by this direct MySQL approach.
+An ignored `backend/parkinglagbe.db` from the old SQLite version remains as the
+source of the initial local sample data. The app now reads and writes MySQL.
+
+The current backend is still concentrated in `backend/app/main.py`. Database
+setup, SQL queries, Pydantic schemas, and API routes are kept together for now.
+The endpoints use the same direct SQL style as Abrar's
+earlier projects. There is no separate repository or service layer. If the
+backend grows, these parts can be separated later without changing the database
+approach.
+
+## Module 1, Feature 3: Availability dashboard
+
+The dashboard snapshot includes:
+
+- Total bookable, vacant, occupied, and maintenance slot counts.
+- Area cards with live vacancy, occupancy, and a percentage bar.
+- Slots grouped by floor in the frontend, with vacant, occupied, and
+  maintenance states.
+- Filters for floor, slot type (`Car`, `Bike`, `Electric`, `Handicap`), and
+  parking area.
+- The coordinates stored on parking areas, available for the later host map.
+
+Maintenance slots are shown but excluded from bookable, vacant, and occupied
+counts. A slot is considered occupied if it has an open parking session or a
+pending/confirmed booking that includes the current time. Cancelled, future,
+and expired bookings do not make a slot currently occupied.
+
+### Refresh behavior
+
+The frontend requests the REST snapshot when it opens and every five seconds
+after that. Changing a filter immediately requests a new filtered snapshot.
+This uses ordinary HTTP requests and does not require WebSockets or an event
+bus. A change made by another module appears on the next poll, within about five
+seconds.
+
+## Module 2, Feature 3: Booking conflict detection
+
+The booking workflow must reject overlapping active bookings for the same slot
+while allowing bookings that touch at an endpoint. For a requested interval
+`[start, end)`, an existing interval conflicts when:
+
+```text
+existing.start_at < requested.end_at
+AND existing.end_at > requested.start_at
 ```
 
-Or call `POST /api/v1/availability/notify` from another service. No client
-needs to know which record changed — each WebSocket subscriber recomputes its
-own filtered snapshot. `ParkingArea.latitude` / `longitude` are already present
-for the Module 4 Nominatim map markers.
+The API ignores cancelled bookings and excludes the booking being modified
+during an update. A conflict returns HTTP 409 with a clear message and active
+alternatives of the same slot type that are free for the full window, with the
+requested area listed first when it has alternatives. Both create and update use this rule. The slot row is locked while a
+booking is checked and written, preventing concurrent requests from both
+claiming the same slot and time.
+
+New bookings start in `pending` status. The dashboard form uses the selected
+slot, vehicle plate, start time, and end time. If a conflict occurs, the driver
+can select an alternative and submit the same time window again.
+
+## API currently implemented
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Service health check. |
+| GET | `/api/v1/availability/dashboard` | Return summary, areas, slots, and filter options. |
+| POST | `/api/v1/bookings` | Create a pending booking, or return HTTP 409 with available alternatives. |
+| PUT | `/api/v1/bookings/{booking_id}` | Change a future booking's time after the same conflict check. |
+
+Dashboard query parameters are `floor`, `type`, and `area_id`. For example:
+
+```text
+/api/v1/availability/dashboard?floor=G&type=Electric&area_id=1
+```
+
+Booking creation accepts `slot_id`, `vehicle_plate`, `start_at`, and `end_at` as
+JSON. Send timestamps in ISO 8601 format. Back-to-back booking windows are
+accepted; overlapping pending or confirmed bookings are rejected.
+
+## Local setup
+
+From `parkinglagbe/backend`:
+
+```powershell
+python -m venv venv
+venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+```
+
+Create a MySQL database matching `DB_NAME` in `.env`, then set `DB_HOST`,
+`DB_PORT`, `DB_USER`, and `DB_PASSWORD`. Do not commit `.env` or real database
+credentials. Start the API (the app creates its tables on startup):
+
+```powershell
+python -m app.main
+```
+
+The local MySQL database currently contains the starter records copied from the
+old SQLite database: 4 areas, 120 slots, 55 bookings, and 28 parking sessions.
+On a fresh setup, the app creates empty tables and inserts no sample rows.
+
+Serve the static frontend from `parkinglagbe/frontend` with any static file
+server. The default API URL is `http://127.0.0.1:8000`; it can be overridden
+with `?api=https://your-api` or `window.PARKINGLAGBE_API_BASE` before `app.js`
+loads.
 
 ## Files
 
-- `backend/app/main.py` — everything: DB, tables, schemas, counts/filters,
-  event bus, REST + WebSocket routes and the seed command
-- `backend/tests/test_availability.py` — one file with fixtures and all tests
-- `frontend/` — dashboard UI (Figma tokens: `#f2f2ec`, `#14281f`, `#1f7a4d`, `#d9ff5a`)
+- `backend/app/main.py`: MySQL connection, table setup, SQL, schemas, routes,
+  and dashboard logic.
+- `backend/requirements.txt`: FastAPI, MySQL Connector, dotenv, and Uvicorn.
+- `frontend/index.html`, `frontend/styles.css`, `frontend/app.js`: dashboard UI.
 
-## Out of scope (owned by other members)
+## Implementation boundaries
 
-Authentication/roles, booking creation and conflict detection (Module 2),
-entry/exit logging and overstay jobs (Module 3), revenue analytics and
-geocoding (Module 4). The booking button is a UI hook only.
+- Authentication and role-based access are not implemented here.
+- Payment processing and confirmation of pending bookings are not implemented
+  here.
+- The update API is available; the dashboard currently exposes booking
+  creation and conflict alternatives.
+- Entry/exit logging and overstay detection belong to other assigned features.
+- Revenue analytics and geocoding belong to other assigned features.
+- Dashboard data may be up to five seconds old because clients poll on a timer.

@@ -15,10 +15,9 @@
     filters: { floor: null, type: null, areaId: null },
     selectedAreaId: null,
     selectedSlotId: null,
-    socket: null,
-    manualReconnect: false,
+    bookingSlot: null,
     pollTimer: null,
-    reconnectTimer: null,
+    loading: false,
     toastTimer: null,
     pillSignature: "",
   };
@@ -41,9 +40,7 @@
     const node = el("live-status");
     node.classList.toggle("is-live", live);
     node.classList.toggle("is-offline", !live);
-    node.textContent = live
-      ? "●  Live · auto-refreshes every 5 seconds"
-      : "●  Reconnecting… · showing last snapshot";
+    node.textContent = live ? "Refreshing every 5 seconds" : "Connection problem; retrying";
   }
 
   function showToast(message) {
@@ -55,6 +52,8 @@
   }
 
   async function loadDashboard() {
+    if (state.loading) return;
+    state.loading = true;
     try {
       const suffix = filterQuery();
       const response = await fetch(`${API_BASE}/api/v1/availability/dashboard${suffix ? `?${suffix}` : ""}`, {
@@ -62,10 +61,97 @@
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       render(await response.json());
-      if (!state.socket || state.socket.readyState !== WebSocket.OPEN) setLiveStatus(false);
+      setLiveStatus(true);
     } catch (error) {
       setLiveStatus(false);
       console.error("Availability snapshot failed:", error);
+    } finally {
+      state.loading = false;
+    }
+  }
+
+  function toLocalInputValue(date) {
+    const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return localDate.toISOString().slice(0, 16);
+  }
+
+  function openBookingDialog(slot) {
+    state.bookingSlot = slot;
+    el("booking-slot").textContent = `${slot.code} · ${slot.type} · floor ${slot.floor}`;
+    el("booking-message").textContent = "";
+    el("booking-alternatives").replaceChildren();
+
+    const start = new Date(Date.now() + 60 * 60 * 1000);
+    const end = new Date(start.getTime() + 60 * 60 * 1000);
+    const form = el("booking-form");
+    form.elements.namedItem("start_at").value = toLocalInputValue(start);
+    form.elements.namedItem("end_at").value = toLocalInputValue(end);
+    el("booking-dialog").showModal();
+  }
+
+  function showAlternatives(alternatives) {
+    const container = el("booking-alternatives");
+    container.replaceChildren();
+    alternatives.forEach((slot) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "alternative-slot";
+      button.dataset.slotId = slot.id;
+      button.dataset.slotCode = slot.code;
+      button.dataset.floor = slot.floor;
+      button.textContent = `${slot.code} · ${slot.area_name} · floor ${slot.floor}`;
+      container.append(button);
+    });
+  }
+
+  async function submitBooking(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const plate = form.elements.namedItem("vehicle_plate").value.trim();
+    const startValue = form.elements.namedItem("start_at").value;
+    const endValue = form.elements.namedItem("end_at").value;
+    const submitButton = el("submit-booking");
+
+    if (!state.bookingSlot) return;
+    el("booking-message").textContent = "";
+    el("booking-alternatives").replaceChildren();
+    submitButton.disabled = true;
+
+    try {
+      const response = await fetch(`${API_BASE}/api/v1/bookings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slot_id: state.bookingSlot.id,
+          vehicle_plate: plate,
+          start_at: new Date(startValue).toISOString(),
+          end_at: new Date(endValue).toISOString(),
+        }),
+      });
+      const result = await response.json();
+
+      if (response.status === 409) {
+        el("booking-message").textContent = result.detail?.message || "That time conflicts with another booking.";
+        showAlternatives(result.detail?.alternatives || []);
+        return;
+      }
+      if (!response.ok) {
+        const detail = result.detail;
+        el("booking-message").textContent = typeof detail === "string"
+          ? detail
+          : "Could not create the booking. Check the plate and requested times.";
+        return;
+      }
+
+      el("booking-dialog").close();
+      showToast(`Booking ${result.id} is pending payment confirmation.`);
+      state.bookingSlot = null;
+      loadDashboard();
+    } catch (error) {
+      el("booking-message").textContent = "Could not reach the booking service. Try again.";
+      console.error("Booking request failed:", error);
+    } finally {
+      submitButton.disabled = false;
     }
   }
 
@@ -192,67 +278,32 @@
     state.pollTimer = setInterval(loadDashboard, REFRESH_MS);
   }
 
-  function stopPolling() {
-    clearInterval(state.pollTimer);
-    state.pollTimer = null;
-  }
-
-  function connectSocket() {
-    if (!("WebSocket" in window)) {
-      startPolling();
+  document.addEventListener("click", (event) => {
+    const alternative = event.target.closest(".alternative-slot");
+    if (alternative) {
+      state.bookingSlot = {
+        id: Number(alternative.dataset.slotId),
+        code: alternative.dataset.slotCode,
+        floor: alternative.dataset.floor,
+        type: state.bookingSlot.type,
+      };
+      el("booking-slot").textContent = `${state.bookingSlot.code} · ${state.bookingSlot.type} · floor ${state.bookingSlot.floor}`;
+      el("booking-message").textContent = "Alternative selected. Submit again to check and book it.";
+      el("booking-alternatives").replaceChildren();
       return;
     }
-    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const base = API_BASE || `${location.protocol}//${location.host}`;
-    const wsBase = base.replace(/^https?:/, protocol).replace(/\/$/, "");
-    const suffix = filterQuery();
-    const socket = new WebSocket(`${wsBase}/api/v1/availability/ws${suffix ? `?${suffix}` : ""}`);
-    state.socket = socket;
 
-    socket.onopen = () => {
-      stopPolling();
-      setLiveStatus(true);
-      loadDashboard();
-    };
-    socket.onmessage = (event) => {
-      try {
-        render(JSON.parse(event.data));
-      } catch (error) {
-        console.error("Invalid availability update:", error);
-      }
-    };
-    socket.onclose = () => {
-      setLiveStatus(false);
-      if (state.manualReconnect) {
-        state.manualReconnect = false;
-        connectSocket();
-        return;
-      }
-      startPolling();
-      clearTimeout(state.reconnectTimer);
-      state.reconnectTimer = setTimeout(connectSocket, 3000);
-    };
-    socket.onerror = () => socket.close();
-  }
-
-  function reconnectWithFilters() {
-    clearTimeout(state.reconnectTimer);
-    if (state.socket && state.socket.readyState !== WebSocket.CLOSED) {
-      state.manualReconnect = true;
-      state.socket.close();
-    } else {
-      connectSocket();
+    if (event.target.closest("#cancel-booking")) {
+      el("booking-dialog").close();
+      return;
     }
-    loadDashboard();
-  }
 
-  document.addEventListener("click", (event) => {
     const pill = event.target.closest(".pill");
     if (pill) {
       const group = pill.dataset.filter;
       state.filters[group] = pill.dataset.value || null;
       state.selectedSlotId = null;
-      reconnectWithFilters();
+      loadDashboard();
       return;
     }
 
@@ -279,15 +330,18 @@
     if (event.target.closest("#reset-filters")) {
       state.filters = { floor: null, type: null, areaId: null };
       state.selectedSlotId = null;
-      reconnectWithFilters();
+      loadDashboard();
       return;
     }
 
     if (event.target.closest("#book-selected")) {
       const selected = state.snapshot?.slots.find((slot) => slot.id === state.selectedSlotId);
-      if (selected) showToast(`${selected.code} selected — continue to booking (Module 2).`);
+      if (selected) openBookingDialog(selected);
     }
   });
 
-  loadDashboard().then(connectSocket);
+  el("booking-form").addEventListener("submit", submitBooking);
+
+  loadDashboard();
+  startPolling();
 })();

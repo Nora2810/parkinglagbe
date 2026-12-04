@@ -25,7 +25,7 @@
           <p class="eyebrow">LIVE AVAILABILITY</p>
           <h1>Find a free slot,<br><span>right now.</span></h1>
         </div>
-        <p class="live-status" id="live-status" role="status">● Connecting…</p>
+        <p class="live-status" id="live-status" role="status">Refreshing every 5 seconds</p>
       </section>
 
       <section class="summary-grid" id="summary" aria-label="Availability summary"></section>
@@ -79,6 +79,35 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog class="booking-dialog" id="booking-dialog" aria-labelledby="booking-title">
+    <form id="booking-form">
+      <p class="section-label">NEW BOOKING</p>
+      <h2 id="booking-title">Book a parking slot</h2>
+      <p class="booking-slot" id="booking-slot"></p>
+
+      <label class="booking-field">
+        Vehicle plate
+        <input name="vehicle_plate" autocomplete="off" maxlength="30" required>
+      </label>
+      <label class="booking-field">
+        Start time
+        <input name="start_at" type="datetime-local" required>
+      </label>
+      <label class="booking-field">
+        End time
+        <input name="end_at" type="datetime-local" required>
+      </label>
+
+      <p class="booking-message" id="booking-message" role="status"></p>
+      <div class="alternatives" id="booking-alternatives"></div>
+      <div class="booking-actions">
+        <button class="reset-button" id="cancel-booking" type="button">Cancel</button>
+        <button class="book-button" id="submit-booking" type="submit">Check and book</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="app.js"></script>
 </body>
 </html>

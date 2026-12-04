@@ -339,6 +339,46 @@ h1 span { color: #1e935f; }
 
 .book-button:disabled { opacity: 0.45; cursor: not-allowed; }
 
+.booking-dialog {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--ink);
+  box-shadow: 0 20px 60px rgba(20, 40, 31, 0.24);
+}
+
+.booking-dialog::backdrop { background: rgba(20, 40, 31, 0.48); }
+.booking-dialog h2 { margin: 8px 0; font-size: 24px; }
+.booking-slot { margin: 0 0 20px; color: var(--green); font-weight: 700; }
+.booking-field { display: grid; gap: 7px; margin-top: 14px; font-size: 12px; font-weight: 700; }
+.booking-field input {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--ink);
+  font: inherit;
+}
+.booking-message { margin: 14px 0 0; color: #9b3e2b; font-size: 13px; font-weight: 700; }
+.alternatives { display: grid; gap: 8px; margin-top: 10px; }
+.alternative-slot {
+  padding: 10px 12px;
+  border: 1px solid var(--lime-border);
+  border-radius: 9px;
+  background: var(--lime);
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.booking-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.booking-actions .reset-button, .booking-actions .book-button { min-height: 42px; }
+
 .footnote { margin: 26px 0 0; color: var(--muted); font-size: 11px; font-weight: 400; }
 
 .toast {
