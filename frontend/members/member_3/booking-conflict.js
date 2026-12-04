@@ -11,7 +11,12 @@
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[c]);
-  const dateOf = (value) => new Date(value);
+  const dateOf = (value) => {
+    const text = String(value ?? "");
+    // Older API responses may contain MySQL DATETIME values without a zone;
+    // those values are UTC, just like the booking request timestamps.
+    return new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text : `${text}Z`);
+  };
   const dateText = (value) => dateOf(value).toLocaleDateString(undefined, {
     weekday: "short", day: "numeric", month: "short", year: "numeric",
   });

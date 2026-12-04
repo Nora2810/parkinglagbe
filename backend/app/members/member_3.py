@@ -295,6 +295,14 @@ def booking_conflict_error(cursor, slot: dict, start_at: datetime,
         LIMIT 1
     """, (slot["id"], end_at, start_at))
     conflict = cursor.fetchone()
+    if conflict:
+        # MySQL DATETIME values are naive UTC in this project. Preserve that
+        # timezone in the API response so browsers plot the booked window at
+        # the correct local time beside the ISO timestamps from the request.
+        conflict = {
+            key: value.replace(tzinfo=timezone.utc).isoformat()
+            for key, value in conflict.items()
+        }
     return HTTPException(status_code=409, detail={
         "message": "This slot is already booked for part or all of that time window.",
         "conflict": conflict,
