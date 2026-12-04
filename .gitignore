@@ -1,7 +1,10 @@
-venv/
 .env
+*.db
 __pycache__/
 *.pyc
 .vscode/
-*.db
 .pytest_cache/
+.venv/
+venv/
+.vercel/
+.idea/
