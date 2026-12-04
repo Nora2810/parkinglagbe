@@ -269,7 +269,13 @@
     el("floor-groups").innerHTML = groups.join("");
 
     const selected = areaSlots.find((slot) => slot.id === state.selectedSlotId);
-    el("book-selected").disabled = !selected || selected.state !== "vacant";
+    el("book-selected").disabled = !selected || selected.state === "maintenance";
+    const hint = el("booking-hint");
+    if (selected?.state === "occupied") {
+      hint.textContent = "Occupied now. Select a future time and the system will check whether this slot is free then.";
+    } else {
+      hint.textContent = "Select any active slot. Availability is checked for your requested booking time.";
+    }
   }
 
   function render(data) {
@@ -332,8 +338,8 @@
 
     const slot = event.target.closest(".slot");
     if (slot) {
-      if (slot.dataset.state !== "vacant") {
-        showToast("This slot is not available for booking.");
+      if (slot.dataset.state === "maintenance") {
+        showToast("This slot is in maintenance and cannot be booked.");
         return;
       }
       const slotId = Number(slot.dataset.slotId);

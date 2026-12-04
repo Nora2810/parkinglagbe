@@ -317,6 +317,8 @@ h1 span { color: #1e935f; }
 .slot--vacant { background: var(--lime); border-color: var(--lime-border); color: var(--ink); cursor: pointer; }
 .slot--vacant:hover { box-shadow: 0 2px 8px rgba(26, 61, 46, 0.18); }
 .slot--occupied { background: var(--deep); border-color: var(--deep); color: #fff; }
+.slot--occupied { cursor: pointer; }
+.slot--occupied:hover { box-shadow: 0 2px 8px rgba(26, 61, 46, 0.2); }
 .slot--maintenance { background: var(--border); border-color: var(--muted); color: var(--ink); }
 .slot.is-selected { outline: 3px solid var(--accent); outline-offset: 2px; }
 
