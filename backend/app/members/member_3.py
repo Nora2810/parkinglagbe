@@ -286,8 +286,18 @@ def find_alternative_slots(cursor, slot: dict, start_at: datetime,
 
 def booking_conflict_error(cursor, slot: dict, start_at: datetime,
                            end_at: datetime) -> HTTPException:
+    cursor.execute("""
+        SELECT start_at, end_at FROM bookings
+        WHERE slot_id = %s
+          AND status IN ('pending', 'confirmed')
+          AND start_at < %s AND end_at > %s
+        ORDER BY start_at
+        LIMIT 1
+    """, (slot["id"], end_at, start_at))
+    conflict = cursor.fetchone()
     return HTTPException(status_code=409, detail={
         "message": "This slot is already booked for part or all of that time window.",
+        "conflict": conflict,
         "alternatives": find_alternative_slots(cursor, slot, start_at, end_at),
     })
 

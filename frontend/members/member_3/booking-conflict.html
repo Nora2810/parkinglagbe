@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Booking conflict | ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../core/main.css">
+  <link rel="stylesheet" href="booking-conflict.css">
+</head>
+<body class="conflict-page">
+  <header class="conflict-header">
+    <a class="brand" href="availability.html" aria-label="ParkingLagbe? availability">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name">ParkingLagbe?</span>
+    </a>
+    <span class="role">Driver · D</span>
+  </header>
+
+  <main class="conflict-main">
+    <p class="eyebrow">BOOKING · STEP 1 OF 2 · CHOOSE TIME</p>
+    <h1>Book a slot</h1>
+
+    <section class="conflict-alert" role="alert">
+      <span class="alert-icon" aria-hidden="true">!</span>
+      <div>
+        <h2>This time overlaps with another booking</h2>
+        <p id="conflict-message">Choose a free slot or move your time.</p>
+      </div>
+    </section>
+
+    <div class="conflict-layout">
+      <div class="conflict-left">
+        <section class="booking-card">
+          <h2>Your booking</h2>
+          <dl class="booking-details">
+            <div><dt>Vehicle</dt><dd id="booking-vehicle">—</dd></div>
+            <div><dt>Area</dt><dd id="booking-area">—</dd></div>
+            <div><dt>Date</dt><dd id="booking-date">—</dd></div>
+            <div><dt>Slot</dt><dd id="booking-slot">—</dd></div>
+            <div class="time-field"><dt>Start time</dt><dd id="booking-start">—</dd></div>
+            <div class="time-field"><dt>End time</dt><dd id="booking-end">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="timeline-card" aria-labelledby="timeline-title">
+          <div class="timeline-heading">
+            <h2 id="timeline-title">Slot availability</h2>
+            <p id="overlap-label"></p>
+          </div>
+          <div class="timeline-labels" aria-hidden="true"><span>12 PM</span><span>2 PM</span><span>4 PM</span><span>6 PM</span><span>8 PM</span></div>
+          <div class="timeline-track" id="timeline-track" aria-label="Requested time compared with the existing booking"></div>
+        </section>
+
+        <section class="fee-card">
+          <div>
+            <p class="field-label">ESTIMATED FEE</p>
+            <p>Resolve the conflict to see your fee</p>
+          </div>
+          <button type="button" disabled>Continue to payment</button>
+        </section>
+      </div>
+
+      <aside class="alternatives-column" aria-labelledby="alternatives-title">
+        <h2 id="alternatives-title">Free for your time window</h2>
+        <p class="alternatives-subtitle">Same time window, no overlap. Closest first.</p>
+        <div class="alternative-list" id="alternative-list"></div>
+        <section class="keep-slot-card" id="keep-slot-card">
+          <p class="field-label">OR KEEP YOUR SLOT</p>
+          <p>Shift your time to start when the other booking ends. Back-to-back is allowed.</p>
+          <div class="keep-slot-footer">
+            <strong id="shifted-time">—</strong>
+            <button type="button" id="use-shifted-time">Use this time</button>
+          </div>
+        </section>
+        <p class="action-message" id="action-message" role="status" aria-live="polite"></p>
+        <a class="back-link" href="availability.html">← Back to availability</a>
+      </aside>
+    </div>
+  </main>
+
+  <script src="../../core/api.js"></script>
+  <script src="booking-conflict.js"></script>
+</body>
+</html>

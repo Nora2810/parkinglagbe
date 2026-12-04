@@ -127,8 +127,21 @@
       const result = await response.json();
 
       if (response.status === 409) {
-        el("booking-message").textContent = result.detail?.message || "That time conflicts with another booking.";
-        showAlternatives(result.detail?.alternatives || []);
+        try {
+          sessionStorage.setItem("parkinglagbe.bookingConflict", JSON.stringify({
+            message: result.detail?.message || "That time conflicts with another booking.",
+            alternatives: result.detail?.alternatives || [],
+            conflict: result.detail?.conflict || null,
+            slot: state.bookingSlot,
+            vehiclePlate: plate,
+            startAt: new Date(startValue).toISOString(),
+            endAt: new Date(endValue).toISOString(),
+            area: state.snapshot?.areas.find((item) => item.id === state.bookingSlot.area_id) || null,
+          }));
+          window.location.href = "booking-conflict.html";
+        } catch (storageError) {
+          el("booking-message").textContent = "That time conflicts with another booking, but the conflict screen could not be opened. Please try again.";
+        }
         return;
       }
       if (!response.ok) {
