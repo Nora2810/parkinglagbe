@@ -1,12 +1,9 @@
-"""Direct MySQL connections for the member API modules.
-
-The shared schema is managed with the existing Alembic migrations at the
-repository root. API features use mysql-connector directly.
-"""
+"""Direct MySQL connections, schema setup, and feature queries."""
 
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -54,6 +51,190 @@ def get_db():
 def utcnow() -> datetime:
     """Return a naive UTC datetime for MySQL DATETIME columns."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+SCHEMA_STATEMENTS = (
+    """CREATE TABLE IF NOT EXISTS gates (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(50) NOT NULL UNIQUE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS rates (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        vehicle_type VARCHAR(20) NOT NULL,
+        slot_type VARCHAR(20) NOT NULL,
+        hourly_rate DOUBLE NOT NULL,
+        UNIQUE KEY uq_rates_vehicle_slot (vehicle_type, slot_type)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS slots (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        slot_code VARCHAR(20) NOT NULL UNIQUE,
+        area VARCHAR(100) NOT NULL,
+        floor VARCHAR(10) NOT NULL,
+        road_no VARCHAR(30),
+        building_name VARCHAR(100),
+        slot_type VARCHAR(20) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'active',
+        latitude DOUBLE,
+        longitude DOUBLE,
+        created_at DATETIME NOT NULL,
+        INDEX ix_slots_area (area)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS system_settings (
+        `key` VARCHAR(50) PRIMARY KEY,
+        `value` VARCHAR(100) NOT NULL
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS vouchers (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        code VARCHAR(30) NOT NULL UNIQUE,
+        discount_type VARCHAR(20) NOT NULL,
+        discount_value DOUBLE NOT NULL,
+        valid_from DATETIME NOT NULL,
+        valid_to DATETIME NOT NULL,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        vehicle_type VARCHAR(20),
+        INDEX ix_vouchers_code (code)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS users (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        email VARCHAR(150) NOT NULL UNIQUE,
+        phone VARCHAR(20) NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        role VARCHAR(20) NOT NULL DEFAULT 'driver',
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        gate_id INT,
+        created_at DATETIME NOT NULL,
+        INDEX ix_users_email (email),
+        FOREIGN KEY (gate_id) REFERENCES gates(id)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS vehicles (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        owner_id INT NOT NULL,
+        plate_number VARCHAR(30) NOT NULL UNIQUE,
+        vehicle_type VARCHAR(20) NOT NULL,
+        created_at DATETIME NOT NULL,
+        INDEX ix_vehicles_owner_id (owner_id),
+        INDEX ix_vehicles_plate_number (plate_number),
+        FOREIGN KEY (owner_id) REFERENCES users(id)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS bookings (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        vehicle_id INT NOT NULL,
+        slot_id INT NOT NULL,
+        start_time DATETIME NOT NULL,
+        end_time DATETIME NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        hourly_rate DOUBLE NOT NULL,
+        duration_hours DOUBLE NOT NULL,
+        estimated_fee DOUBLE NOT NULL,
+        voucher_id INT,
+        discount_amount DOUBLE NOT NULL DEFAULT 0,
+        total_amount DOUBLE NOT NULL,
+        refund_amount DOUBLE NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL,
+        cancelled_at DATETIME,
+        INDEX ix_bookings_end_time (end_time),
+        INDEX ix_bookings_slot_id (slot_id),
+        INDEX ix_bookings_start_time (start_time),
+        INDEX ix_bookings_user_id (user_id),
+        INDEX ix_bookings_vehicle_id (vehicle_id),
+        FOREIGN KEY (slot_id) REFERENCES slots(id),
+        FOREIGN KEY (user_id) REFERENCES users(id),
+        FOREIGN KEY (vehicle_id) REFERENCES vehicles(id),
+        FOREIGN KEY (voucher_id) REFERENCES vouchers(id)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS parking_sessions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        booking_id INT NOT NULL,
+        vehicle_id INT NOT NULL,
+        slot_id INT NOT NULL,
+        entry_time DATETIME NOT NULL,
+        exit_time DATETIME,
+        entry_gate_id INT NOT NULL,
+        exit_gate_id INT,
+        status VARCHAR(20) NOT NULL DEFAULT 'active',
+        entry_plate_image VARCHAR(255),
+        exit_plate_image VARCHAR(255),
+        is_overstay BOOLEAN NOT NULL DEFAULT FALSE,
+        INDEX ix_sessions_booking (booking_id),
+        INDEX ix_sessions_slot (slot_id),
+        INDEX ix_sessions_vehicle (vehicle_id),
+        FOREIGN KEY (booking_id) REFERENCES bookings(id),
+        FOREIGN KEY (entry_gate_id) REFERENCES gates(id),
+        FOREIGN KEY (exit_gate_id) REFERENCES gates(id),
+        FOREIGN KEY (slot_id) REFERENCES slots(id),
+        FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS violations (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        session_id INT NOT NULL UNIQUE,
+        vehicle_id INT NOT NULL,
+        overstay_minutes INT NOT NULL,
+        fine_amount DOUBLE NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        waive_reason VARCHAR(255),
+        waived_by INT,
+        created_at DATETIME NOT NULL,
+        INDEX ix_violations_vehicle_id (vehicle_id),
+        FOREIGN KEY (session_id) REFERENCES parking_sessions(id),
+        FOREIGN KEY (vehicle_id) REFERENCES vehicles(id),
+        FOREIGN KEY (waived_by) REFERENCES users(id)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS payments (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        booking_id INT,
+        violation_id INT,
+        amount DOUBLE NOT NULL,
+        method VARCHAR(20) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        transaction_id VARCHAR(100) UNIQUE,
+        paid_at DATETIME,
+        created_at DATETIME NOT NULL,
+        INDEX ix_payments_booking_id (booking_id),
+        INDEX ix_payments_user_id (user_id),
+        INDEX ix_payments_violation_id (violation_id),
+        FOREIGN KEY (booking_id) REFERENCES bookings(id),
+        FOREIGN KEY (user_id) REFERENCES users(id),
+        FOREIGN KEY (violation_id) REFERENCES violations(id)
+    ) ENGINE=InnoDB""",
+    """CREATE TABLE IF NOT EXISTS invoices (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        invoice_number VARCHAR(30) NOT NULL UNIQUE,
+        payment_id INT NOT NULL UNIQUE,
+        emailed_at DATETIME,
+        created_at DATETIME NOT NULL,
+        INDEX ix_invoices_invoice_number (invoice_number),
+        FOREIGN KEY (payment_id) REFERENCES payments(id)
+    ) ENGINE=InnoDB""",
+)
+
+
+def init_db() -> None:
+    """Create the configured database and project tables if they are missing."""
+    settings = _connection_settings()
+    database_name = settings.pop("database")
+    if not re.fullmatch(r"[A-Za-z0-9_]+", database_name):
+        raise RuntimeError("DATABASE_URL must end with a valid MySQL database name.")
+    server = mysql.connector.connect(**settings)
+    server_cursor = server.cursor()
+    try:
+        server_cursor.execute(f"CREATE DATABASE IF NOT EXISTS `{database_name}`")
+    finally:
+        server_cursor.close()
+        server.close()
+
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        for statement in SCHEMA_STATEMENTS:
+            cursor.execute(statement)
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
 
 
 # Member feature SQL lives here so schema/query changes are visible in one place.
