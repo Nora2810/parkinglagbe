@@ -305,7 +305,7 @@
 
     const area = event.target.closest(".area-card");
     if (area) {
-      state.selectedAreaId = area.dataset.areaId;
+      state.selectedAreaId = Number(area.dataset.areaId);
       state.selectedSlotId = null;
       if (state.snapshot) render(state.snapshot);
       return;
