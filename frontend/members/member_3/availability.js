@@ -140,7 +140,7 @@
       }
 
       el("booking-dialog").close();
-      showToast(`Booking ${result.id} is pending payment confirmation.`);
+      showToast(`Booking ${result.id} saved. Select this slot again with overlapping times to test conflict detection.`);
       state.bookingSlot = null;
       loadDashboard();
     } catch (error) {
