@@ -9,7 +9,7 @@ from enum import Enum
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.database import get_db, utcnow
+from backend.app.database import get_db, utcnow
 
 router = APIRouter(prefix="/api/v1")
 

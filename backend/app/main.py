@@ -1,20 +1,22 @@
-"""Core FastAPI app: database startup and member router registration."""
+"""Core API entry point. Feature routes live in their member modules."""
 
-from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
-from app.database import init_db
-from app.members.member_3 import router as member_3_router
+from backend.app.database import init_db
+from backend.app.members.member_3 import router as member_3_router
+from contextlib import asynccontextmanager
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
     yield
 
-
-app = FastAPI(title="ParkingLagbe? API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="ParkingLagbe API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -29,9 +31,5 @@ def health() -> dict[str, str]:
 
 
 app.include_router(member_3_router)
-
-
-if __name__ == "__main__":
-    import uvicorn
-
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
+app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="frontend")
