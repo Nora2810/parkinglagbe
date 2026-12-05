@@ -21,7 +21,9 @@
       const { user } = await response.json();
       document.getElementById("welcome-copy").textContent = `Signed in as ${user.full_name} · ${user.role}.`;
       const roleContent = user.role === "driver"
-        ? link("members/member_3/availability.html", "Live availability and booking")
+        ? link("members/member_1/vehicles.html", "My vehicles")
+          + link("members/member_1/prebook.html", "Pre-book a slot")
+          + link("members/member_3/availability.html", "Live availability and booking")
           + link("members/member_2/auto-assign.html", "Auto-assign the nearest slot")
         : user.role === "host"
           ? link("members/member_2/host-slots.html", "Manage parking slots")
