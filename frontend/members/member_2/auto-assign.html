@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Auto-Assign a Slot | ParkingLagbe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="auto-assign.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../../index.html">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name">ParkingLagbe?</span>
+    </a>
+    <div class="account">
+      <span id="signed-in-user">Checking account…</span>
+      <button class="btn btn-ghost" id="logout-button" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <p class="eyebrow">AUTO-ASSIGN</p>
+      <h1>Pick an area.<br><span>We find the nearest slot.</span></h1>
+      <p class="lead">We match your vehicle type, check the whole time window, and pick the closest
+        free slot by distance and floor. If your area is full, we pick the next nearest one.</p>
+    </section>
+
+    <div class="layout">
+      <form class="panel" id="assign-form" novalidate>
+        <h2>Your request</h2>
+
+        <label class="field">
+          <span class="lbl">PREFERRED AREA</span>
+          <select id="area" required></select>
+        </label>
+
+        <div class="row">
+          <label class="field">
+            <span class="lbl">VEHICLE PLATE</span>
+            <input id="plate" maxlength="30" placeholder="e.g. DHAKA-METRO-GA-11-1234" autocomplete="off">
+          </label>
+          <div class="field">
+            <span class="lbl">VEHICLE TYPE</span>
+            <div class="seg" id="types" role="radiogroup" aria-label="Vehicle type"></div>
+          </div>
+        </div>
+
+        <div class="row row-3">
+          <label class="field">
+            <span class="lbl">DATE</span>
+            <input id="date" type="date" required>
+          </label>
+          <label class="field">
+            <span class="lbl">START</span>
+            <input id="start" type="time" required>
+          </label>
+          <label class="field">
+            <span class="lbl">END</span>
+            <input id="end" type="time" required>
+          </label>
+        </div>
+
+        <div class="location">
+          <button class="btn" id="use-location" type="button">📍 Use my location</button>
+          <span class="muted" id="location-status">Optional. Without it, distance is measured from the area you pick.</span>
+        </div>
+
+        <p class="form-message" id="form-message" role="alert"></p>
+        <div class="actions">
+          <button class="btn btn-primary" id="preview" type="submit">Find nearest slot</button>
+        </div>
+      </form>
+
+      <section class="panel result" id="result" aria-live="polite">
+        <h2>Assigned slot</h2>
+        <p class="muted" id="result-empty">Fill in your request and press “Find nearest slot”.</p>
+        <div id="result-body" hidden></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="../../core/api.js"></script>
+  <script src="auto-assign.js"></script>
+</body>
+</html>

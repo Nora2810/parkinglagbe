@@ -22,7 +22,10 @@
       document.getElementById("welcome-copy").textContent = `Signed in as ${user.full_name} · ${user.role}.`;
       const roleContent = user.role === "driver"
         ? link("members/member_3/availability.html", "Live availability and booking")
-        : `<section class="dashboard-info"><h2>${esc(user.role)} account</h2><p>This account area is not set up yet.</p></section>`;
+          + link("members/member_2/auto-assign.html", "Auto-assign the nearest slot")
+        : user.role === "host"
+          ? link("members/member_2/host-slots.html", "Manage parking slots")
+          : `<section class="dashboard-info"><h2>${esc(user.role)} account</h2><p>This account area is not set up yet.</p></section>`;
       actions.innerHTML = `${roleContent}<button class="secondary-button" id="logout-button" type="button">Log out</button>`;
       document.getElementById("logout-button").addEventListener("click", async () => {
         message.textContent = "Signing out…";

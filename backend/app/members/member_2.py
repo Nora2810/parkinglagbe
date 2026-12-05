@@ -1,0 +1,673 @@
+"""Humaira Fairuj (23201567): Module 1 F2 and Module 2 F2.
+
+Module 1 F2 - Parking Slot Administration & Type Restrictions (host panel)
+    GET    /api/v1/host/slots              list + filters + summary + options
+    POST   /api/v1/host/slots              create (slot ID is auto-generated)
+    GET    /api/v1/host/slots/{id}         one slot
+    PUT    /api/v1/host/slots/{id}         edit (slot ID never changes)
+    PATCH  /api/v1/host/slots/{id}/status  active <-> maintenance
+    DELETE /api/v1/host/slots/{id}         delete (blocked if it has history)
+
+    A slot in maintenance is excluded from booking and availability counts
+    (member_3's dashboard and lock_bookable_slot only use status='active').
+
+Module 2 F2 - Auto-Assignment of Nearest Slot (driver)
+    GET    /api/v1/auto-assign/areas       areas the driver can prefer
+    POST   /api/v1/auto-assign/preview     which slot would be assigned
+    POST   /api/v1/auto-assign/book        assign it and create a pending booking
+
+    Candidates are active slots whose type matches the vehicle type and that
+    are free for the whole requested window. They are ranked by: preferred
+    area first, then distance from the driver (or from the preferred area
+    when the driver shares no location), then floor level, then slot ID. When
+    the preferred area is full the next nearest slot elsewhere is used.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from datetime import datetime, timezone
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from backend.app.database import assign_booking_owner, get_db, utcnow
+from backend.app.members.common_auth import CurrentDriver, require_roles
+from backend.app.members.member_3 import (
+    SlotStatus,
+    SlotType,
+    _floor_sort_key,
+    find_booking_conflict,
+    lock_bookable_slot,
+    normalize_datetime,
+    validate_booking_window,
+)
+
+CurrentHost = Annotated[dict, Depends(require_roles("host"))]
+
+host_router = APIRouter(prefix="/api/v1/host/slots", tags=["host slots"])
+assign_router = APIRouter(prefix="/api/v1/auto-assign", tags=["auto-assign"])
+
+FLOOR_RE = re.compile(r"^[A-Za-z0-9-]{1,10}$")
+DUPLICATE_KEY = 1062
+
+
+# ---------------------------------------------------------------------------
+# Schema additions (idempotent; slots gets the address fields from the design)
+# ---------------------------------------------------------------------------
+
+
+def ensure_member_2_schema() -> None:
+    """Add slots.road_no / slots.building_name if they do not exist yet."""
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute("""
+            SELECT column_name FROM information_schema.columns
+            WHERE table_schema = DATABASE() AND table_name = 'slots'
+        """)
+        existing = {str(row[0]).lower() for row in cursor.fetchall()}
+        if "road_no" not in existing:
+            cursor.execute("ALTER TABLE slots ADD COLUMN road_no VARCHAR(30) NULL")
+        if "building_name" not in existing:
+            cursor.execute("ALTER TABLE slots ADD COLUMN building_name VARCHAR(120) NULL")
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Pure helpers (unit tested in backend/tests/test_member_2.py)
+# ---------------------------------------------------------------------------
+
+
+def clean_text(value: Any) -> Any:
+    """Collapse whitespace; empty strings become None."""
+    if isinstance(value, str):
+        value = " ".join(value.split())
+        return value or None
+    return value
+
+
+def slot_code_letter(area_name: str) -> str:
+    """First ASCII letter of the area name (Dhanmondi -> D), or S."""
+    return next((c for c in area_name.upper() if c.isascii() and c.isalpha()), "S")
+
+
+def next_slot_code(area_name: str, existing_codes: list[str]) -> str:
+    """Auto slot ID: first letter of the area + running number from 101 (D-101)."""
+    letter = slot_code_letter(area_name)
+    pattern = re.compile(rf"^{letter}-(\d+)$")
+    numbers = [int(m.group(1)) for code in existing_codes if (m := pattern.match(code))]
+    return f"{letter}-{max(numbers, default=100) + 1}"
+
+
+def address_label(area: str, road_no: str | None, building: str | None) -> str:
+    parts = [area]
+    if road_no:
+        parts.append(f"Road {road_no}")
+    if building:
+        parts.append(building)
+    return " · ".join(parts)
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance between two points in kilometres."""
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = p2 - p1
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def floor_level(floor: str) -> int:
+    """How many levels a floor is from the ground: G/0 -> 0, 2 -> 2, B2 -> 2."""
+    value = (floor or "").strip().upper()
+    if value in ("G", "GF", "GROUND", "0", ""):
+        return 0
+    if value.isdigit():
+        return int(value)
+    match = re.fullmatch(r"(?:B|LG|UG|L)-?(\d+)", value)
+    if match:
+        return int(match.group(1))
+    digits = re.findall(r"\d+", value)
+    return int(digits[0]) if digits else 99
+
+
+def rank_candidates(candidates: list[dict], preferred_area_id: int,
+                    origin: tuple[float, float] | None) -> list[dict]:
+    """Order free slots nearest-first and annotate each with distance_km.
+
+    Each candidate needs: id, code, area_id, floor, latitude, longitude.
+    origin is the driver's (lat, lng), or the preferred area's position.
+    """
+    ranked = []
+    for slot in candidates:
+        distance = None
+        if origin and slot.get("latitude") is not None and slot.get("longitude") is not None:
+            distance = haversine_km(origin[0], origin[1],
+                                    float(slot["latitude"]), float(slot["longitude"]))
+        ranked.append({**slot, "distance_km": None if distance is None else round(distance, 2),
+                       "floor_level": floor_level(slot["floor"])})
+    ranked.sort(key=lambda s: (
+        int(s["area_id"]) != int(preferred_area_id),
+        s["distance_km"] is None,
+        s["distance_km"] if s["distance_km"] is not None else 0.0,
+        s["floor_level"],
+        s["code"],
+    ))
+    return ranked
+
+
+# ---------------------------------------------------------------------------
+# Module 1 F2: host slot administration
+# ---------------------------------------------------------------------------
+
+
+class SlotIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    area: str = Field(min_length=1, max_length=120)
+    floor: str = Field(min_length=1, max_length=10)
+    slot_type: SlotType = Field(alias="type")
+    status: SlotStatus = SlotStatus.ACTIVE
+    road_no: str | None = Field(default=None, max_length=30)
+    building_name: str | None = Field(default=None, max_length=120)
+
+    @field_validator("area", "floor", "road_no", "building_name", mode="before")
+    @classmethod
+    def _strip(cls, value: Any) -> Any:
+        return clean_text(value)
+
+    @field_validator("floor")
+    @classmethod
+    def _floor(cls, value: str) -> str:
+        if not FLOOR_RE.match(value):
+            raise ValueError("Floor may only contain letters, digits and '-' (e.g. G, 2, B2).")
+        return value.upper()
+
+
+class StatusIn(BaseModel):
+    status: SlotStatus
+
+
+class SlotOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    id: int
+    code: str
+    area_id: int
+    area: str
+    floor: str
+    slot_type: SlotType = Field(alias="type")
+    type_code: str
+    status: SlotStatus
+    road_no: str | None
+    building_name: str | None
+    address_label: str
+    upcoming_bookings: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class SlotSummary(BaseModel):
+    total: int
+    active: int
+    maintenance: int
+
+
+class AreaOption(BaseModel):
+    id: int
+    name: str
+
+
+class SlotOptions(BaseModel):
+    areas: list[AreaOption]
+    floors: list[str]
+    types: list[SlotType]
+
+
+class SlotListResponse(BaseModel):
+    summary: SlotSummary
+    items: list[SlotOut]
+    options: SlotOptions
+
+
+SLOT_SELECT = """
+    SELECT s.id, s.code, s.area_id, a.name AS area, s.floor, s.slot_type, s.status,
+           s.road_no, s.building_name, s.created_at, s.updated_at
+    FROM slots s JOIN parking_areas a ON a.id = s.area_id
+"""
+
+
+def _upcoming_counts(cursor, slot_ids: list[int] | None = None) -> dict[int, int]:
+    """Pending/confirmed bookings that have not ended yet, per slot."""
+    sql = """
+        SELECT slot_id, COUNT(*) AS n FROM bookings
+        WHERE status IN ('pending', 'confirmed') AND end_at > %s
+    """
+    params: list[object] = [utcnow()]
+    if slot_ids:
+        sql += f" AND slot_id IN ({', '.join(['%s'] * len(slot_ids))})"
+        params.extend(slot_ids)
+    cursor.execute(sql + " GROUP BY slot_id", tuple(params))
+    return {int(row["slot_id"]): int(row["n"]) for row in cursor.fetchall()}
+
+
+def _to_out(row: dict, upcoming: int = 0) -> SlotOut:
+    slot_type = SlotType(row["slot_type"])
+    return SlotOut(
+        id=row["id"], code=row["code"], area_id=row["area_id"], area=row["area"],
+        floor=row["floor"], type=slot_type, type_code=slot_type.short_code,
+        status=SlotStatus(row["status"]), road_no=row.get("road_no"),
+        building_name=row.get("building_name"),
+        address_label=address_label(row["area"], row.get("road_no"), row.get("building_name")),
+        upcoming_bookings=upcoming, created_at=row["created_at"], updated_at=row["updated_at"],
+    )
+
+
+def _load(cursor, slot_id: int) -> dict:
+    cursor.execute(SLOT_SELECT + " WHERE s.id = %s", (slot_id,))
+    row = cursor.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Slot not found.")
+    return row
+
+
+def _load_out(cursor, slot_id: int) -> SlotOut:
+    row = _load(cursor, slot_id)
+    return _to_out(row, _upcoming_counts(cursor, [slot_id]).get(slot_id, 0))
+
+
+def _get_or_create_area(cursor, name: str) -> dict:
+    cursor.execute("SELECT id, name FROM parking_areas WHERE LOWER(name) = LOWER(%s)", (name,))
+    area = cursor.fetchone()
+    if area is None:
+        cursor.execute(
+            "INSERT INTO parking_areas (name, is_active, created_at) VALUES (%s, TRUE, %s)",
+            (name, utcnow()),
+        )
+        area = {"id": cursor.lastrowid, "name": name}
+    return area
+
+
+@host_router.get("", response_model=SlotListResponse, response_model_by_alias=True)
+def list_slots(
+    host: CurrentHost,
+    q: str | None = Query(None, max_length=60, description="Search slot ID"),
+    area_id: int | None = Query(None, ge=1),
+    floor: str | None = Query(None, max_length=10),
+    slot_type: SlotType | None = Query(None, alias="type"),
+    status: SlotStatus | None = None,
+):
+    where: list[str] = []
+    params: list[object] = []
+    if q and q.strip():
+        where.append("LOWER(s.code) LIKE %s")
+        params.append(f"%{q.strip().lower()}%")
+    if area_id:
+        where.append("s.area_id = %s")
+        params.append(area_id)
+    if floor:
+        where.append("LOWER(s.floor) = LOWER(%s)")
+        params.append(floor)
+    if slot_type:
+        where.append("s.slot_type = %s")
+        params.append(slot_type.value)
+    if status:
+        where.append("s.status = %s")
+        params.append(status.value)
+
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        sql = SLOT_SELECT + (f" WHERE {' AND '.join(where)}" if where else "")
+        cursor.execute(sql + " ORDER BY a.name, s.floor, s.code", tuple(params))
+        rows = list(cursor.fetchall())
+        upcoming = _upcoming_counts(cursor)
+
+        cursor.execute("SELECT status, COUNT(*) AS n FROM slots GROUP BY status")
+        by_status = {row["status"]: int(row["n"]) for row in cursor.fetchall()}
+        cursor.execute("SELECT DISTINCT floor FROM slots")
+        floors = [row["floor"] for row in cursor.fetchall()]
+        cursor.execute("SELECT id, name FROM parking_areas ORDER BY name")
+        areas = [AreaOption(id=row["id"], name=row["name"]) for row in cursor.fetchall()]
+    finally:
+        cursor.close()
+        db.close()
+
+    maintenance = by_status.get(SlotStatus.MAINTENANCE.value, 0)
+    total = sum(by_status.values())
+    return SlotListResponse(
+        summary=SlotSummary(total=total, active=total - maintenance, maintenance=maintenance),
+        items=[_to_out(row, upcoming.get(int(row["id"]), 0)) for row in rows],
+        options=SlotOptions(areas=areas, floors=sorted(floors, key=_floor_sort_key),
+                            types=list(SlotType)),
+    )
+
+
+@host_router.get("/{slot_id}", response_model=SlotOut, response_model_by_alias=True)
+def get_slot(slot_id: int, host: CurrentHost):
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        return _load_out(cursor, slot_id)
+    finally:
+        cursor.close()
+        db.close()
+
+
+@host_router.post("", response_model=SlotOut, status_code=201, response_model_by_alias=True)
+def create_slot(payload: SlotIn, host: CurrentHost):
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        for _ in range(3):  # retry if two hosts grab the same auto ID at once
+            try:
+                area = _get_or_create_area(cursor, payload.area)
+                letter = slot_code_letter(area["name"])
+                cursor.execute("SELECT code FROM slots WHERE code LIKE %s", (f"{letter}-%",))
+                code = next_slot_code(area["name"], [row["code"] for row in cursor.fetchall()])
+                now = utcnow()
+                cursor.execute("""
+                    INSERT INTO slots (code, area_id, floor, slot_type, status, road_no,
+                                       building_name, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """, (code, area["id"], payload.floor, payload.slot_type.value,
+                      payload.status.value, payload.road_no, payload.building_name, now, now))
+                slot_id = cursor.lastrowid
+                db.commit()
+                break
+            except Exception as exc:
+                db.rollback()
+                if getattr(exc, "errno", None) != DUPLICATE_KEY:
+                    raise
+        else:
+            raise HTTPException(status_code=409, detail="Could not generate a unique slot ID, try again.")
+        return _load_out(cursor, slot_id)
+    finally:
+        cursor.close()
+        db.close()
+
+
+@host_router.put("/{slot_id}", response_model=SlotOut, response_model_by_alias=True)
+def update_slot(slot_id: int, payload: SlotIn, host: CurrentHost):
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        _load(cursor, slot_id)  # the slot code is intentionally left untouched
+        area = _get_or_create_area(cursor, payload.area)
+        cursor.execute("""
+            UPDATE slots SET area_id = %s, floor = %s, slot_type = %s, status = %s,
+                             road_no = %s, building_name = %s, updated_at = %s
+            WHERE id = %s
+        """, (area["id"], payload.floor, payload.slot_type.value, payload.status.value,
+              payload.road_no, payload.building_name, utcnow(), slot_id))
+        db.commit()
+        return _load_out(cursor, slot_id)
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()
+
+
+@host_router.patch("/{slot_id}/status", response_model=SlotOut, response_model_by_alias=True)
+def set_status(slot_id: int, payload: StatusIn, host: CurrentHost):
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        _load(cursor, slot_id)
+        cursor.execute("UPDATE slots SET status = %s, updated_at = %s WHERE id = %s",
+                       (payload.status.value, utcnow(), slot_id))
+        db.commit()
+        return _load_out(cursor, slot_id)
+    finally:
+        cursor.close()
+        db.close()
+
+
+@host_router.delete("/{slot_id}", status_code=204)
+def delete_slot(slot_id: int, host: CurrentHost) -> Response:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        _load(cursor, slot_id)
+        cursor.execute("""
+            SELECT EXISTS(SELECT 1 FROM bookings WHERE slot_id = %s)
+                OR EXISTS(SELECT 1 FROM parking_sessions WHERE slot_id = %s) AS used
+        """, (slot_id, slot_id))
+        if cursor.fetchone()["used"]:
+            raise HTTPException(status_code=409, detail=(
+                "This slot has booking or parking history and cannot be deleted. "
+                "Put it in maintenance mode instead."
+            ))
+        cursor.execute("DELETE FROM slots WHERE id = %s", (slot_id,))
+        db.commit()
+        return Response(status_code=204)
+    finally:
+        cursor.close()
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Module 2 F2: auto-assignment of the nearest slot
+# ---------------------------------------------------------------------------
+
+
+class AssignRequest(BaseModel):
+    area_id: int = Field(gt=0, description="Preferred parking area")
+    vehicle_type: SlotType
+    start_at: datetime
+    end_at: datetime
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+
+class AssignBookRequest(AssignRequest):
+    vehicle_plate: str = Field(min_length=2, max_length=30)
+
+
+class AssignedSlot(BaseModel):
+    id: int
+    code: str
+    area_id: int
+    area_name: str
+    address: str | None
+    floor: str
+    type: SlotType
+    distance_km: float | None
+
+
+class AssignPreview(BaseModel):
+    slot: AssignedSlot
+    fallback: bool
+    message: str
+    alternatives: list[AssignedSlot]
+
+
+class AssignBooking(BaseModel):
+    id: int
+    user_id: int
+    slot: AssignedSlot
+    fallback: bool
+    message: str
+    vehicle_plate: str
+    start_at: datetime
+    end_at: datetime
+    status: str
+
+
+class AreaChoice(BaseModel):
+    id: int
+    name: str
+    address: str | None
+    latitude: float | None
+    longitude: float | None
+    active_slots: dict[str, int]
+
+
+def _free_candidates(cursor, vehicle_type: SlotType, start_at: datetime,
+                     end_at: datetime) -> list[dict]:
+    """Active slots of this type with no booking or stay overlapping the window."""
+    cursor.execute("""
+        SELECT s.id, s.code, s.area_id, s.floor, s.slot_type,
+               a.name AS area_name, a.address, a.latitude, a.longitude
+        FROM slots s JOIN parking_areas a ON a.id = s.area_id
+        WHERE s.slot_type = %s AND s.status = 'active' AND a.is_active = 1
+          AND NOT EXISTS (
+              SELECT 1 FROM bookings b
+              WHERE b.slot_id = s.id AND b.status IN ('pending', 'confirmed')
+                AND b.start_at < %s AND b.end_at > %s
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM parking_sessions p
+              WHERE p.slot_id = s.id AND p.entry_at < %s
+                AND (p.exit_at IS NULL OR p.exit_at > %s)
+          )
+    """, (vehicle_type.value, end_at, start_at, end_at, start_at))
+    return list(cursor.fetchall())
+
+
+def _validated_window(payload: AssignRequest) -> tuple[datetime, datetime]:
+    start_at = normalize_datetime(payload.start_at)
+    end_at = normalize_datetime(payload.end_at)
+    validate_booking_window(start_at, end_at)
+    return start_at, end_at
+
+
+def _ranked_for(cursor, payload: AssignRequest, start_at: datetime,
+                end_at: datetime) -> tuple[dict, list[dict]]:
+    cursor.execute("""SELECT id, name, latitude, longitude FROM parking_areas
+                      WHERE id = %s AND is_active = 1""", (payload.area_id,))
+    area = cursor.fetchone()
+    if area is None:
+        raise HTTPException(status_code=404, detail="Preferred parking area not found.")
+    if payload.latitude is not None and payload.longitude is not None:
+        origin = (payload.latitude, payload.longitude)
+    elif area["latitude"] is not None and area["longitude"] is not None:
+        origin = (float(area["latitude"]), float(area["longitude"]))
+    else:
+        origin = None
+    candidates = _free_candidates(cursor, payload.vehicle_type, start_at, end_at)
+    return area, rank_candidates(candidates, area["id"], origin)
+
+
+def _assigned(slot: dict) -> AssignedSlot:
+    return AssignedSlot(
+        id=slot["id"], code=slot["code"], area_id=slot["area_id"], area_name=slot["area_name"],
+        address=slot.get("address"), floor=slot["floor"], type=SlotType(slot["slot_type"]),
+        distance_km=slot.get("distance_km"),
+    )
+
+
+def _message(area: dict, slot: dict) -> tuple[bool, str]:
+    if int(slot["area_id"]) == int(area["id"]):
+        return False, f"Nearest free slot in {area['name']}: {slot['code']} (floor {slot['floor']})."
+    return True, (f"{area['name']} has no free slot for this vehicle type and time. "
+                  f"Assigned the next nearest slot {slot['code']} in {slot['area_name']}.")
+
+
+def _no_slot_error(payload: AssignRequest) -> HTTPException:
+    return HTTPException(status_code=409, detail=(
+        f"No free {payload.vehicle_type.value} slot is available in any area for that time. "
+        "Try a different time window."
+    ))
+
+
+@assign_router.get("/areas", response_model=list[AreaChoice])
+def assign_areas(user: CurrentDriver):
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT a.id, a.name, a.address, a.latitude, a.longitude, s.slot_type,
+                   COUNT(s.id) AS n
+            FROM parking_areas a
+            LEFT JOIN slots s ON s.area_id = a.id AND s.status = 'active'
+            WHERE a.is_active = 1
+            GROUP BY a.id, a.name, a.address, a.latitude, a.longitude, s.slot_type
+            ORDER BY a.name
+        """)
+        areas: dict[int, AreaChoice] = {}
+        for row in cursor.fetchall():
+            area = areas.setdefault(row["id"], AreaChoice(
+                id=row["id"], name=row["name"], address=row["address"],
+                latitude=row["latitude"], longitude=row["longitude"], active_slots={},
+            ))
+            if row["slot_type"]:
+                area.active_slots[row["slot_type"]] = int(row["n"])
+        return list(areas.values())
+    finally:
+        cursor.close()
+        db.close()
+
+
+@assign_router.post("/preview", response_model=AssignPreview)
+def assign_preview(payload: AssignRequest, user: CurrentDriver):
+    start_at, end_at = _validated_window(payload)
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        area, ranked = _ranked_for(cursor, payload, start_at, end_at)
+        if not ranked:
+            raise _no_slot_error(payload)
+        fallback, message = _message(area, ranked[0])
+        return AssignPreview(slot=_assigned(ranked[0]), fallback=fallback, message=message,
+                             alternatives=[_assigned(s) for s in ranked[1:6]])
+    finally:
+        cursor.close()
+        db.close()
+
+
+@assign_router.post("/book", response_model=AssignBooking, status_code=201)
+def assign_and_book(payload: AssignBookRequest, user: CurrentDriver):
+    start_at, end_at = _validated_window(payload)
+    plate = payload.vehicle_plate.strip().upper()
+    if len(plate) < 2:
+        raise HTTPException(status_code=422, detail="Vehicle plate is required.")
+
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        area, ranked = _ranked_for(cursor, payload, start_at, end_at)
+        for candidate in ranked:
+            # Lock the slot row, then re-check: another driver may have taken it.
+            locked = lock_bookable_slot(cursor, candidate["id"])
+            if locked is None or locked["slot_type"] != payload.vehicle_type.value:
+                continue
+            if find_booking_conflict(cursor, candidate["id"], start_at, end_at):
+                continue
+            now = utcnow()
+            cursor.execute("""
+                INSERT INTO bookings
+                    (slot_id, vehicle_plate, start_at, end_at, status, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, 'pending', %s, %s)
+            """, (candidate["id"], plate, start_at, end_at, now, now))
+            booking_id = cursor.lastrowid
+            assign_booking_owner(db, booking_id, user["id"])
+            db.commit()
+            fallback, message = _message(area, candidate)
+            return AssignBooking(
+                id=booking_id, user_id=user["id"], slot=_assigned(candidate),
+                fallback=fallback, message=message, vehicle_plate=plate,
+                # Stored as naive UTC; send it with its timezone for the browser.
+                start_at=start_at.replace(tzinfo=timezone.utc),
+                end_at=end_at.replace(tzinfo=timezone.utc), status="pending",
+            )
+        db.rollback()
+        raise _no_slot_error(payload)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()

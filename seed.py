@@ -1,6 +1,8 @@
 """Add sample parking areas and slots using direct MySQL queries."""
 
 from backend.app.database import get_db, init_db, utcnow
+from backend.app.members.member_2 import ensure_member_2_schema
+from backend.app.security import hash_password
 
 
 DEMO_AREAS = (
@@ -9,16 +11,21 @@ DEMO_AREAS = (
 )
 
 DEMO_SLOTS = (
-    ("D-101", "Dhanmondi", "B2", "Car", "active"),
-    ("D-102", "Dhanmondi", "B2", "Electric", "active"),
-    ("D-103", "Dhanmondi", "B1", "Handicap", "active"),
-    ("G-201", "Gulshan", "1", "Car", "active"),
-    ("G-202", "Gulshan", "1", "Car", "maintenance"),
+    # code, area, floor, type, status, road no., house/building
+    ("D-101", "Dhanmondi", "B2", "Car", "active", "06", "Shubastu, House 12"),
+    ("D-102", "Dhanmondi", "B2", "Electric", "active", "06", "Shubastu, House 12"),
+    ("D-103", "Dhanmondi", "B1", "Handicap", "active", "06", "Shubastu, House 12"),
+    ("G-201", "Gulshan", "1", "Car", "active", "11", "Orchid Plaza"),
+    ("G-202", "Gulshan", "1", "Car", "maintenance", "11", "Orchid Plaza"),
 )
+
+# DEV ONLY: registration creates drivers only, so the demo host is seeded here.
+DEMO_HOST = ("Host Admin", "host@parkinglagbe.com", "01700000001", "Host@12345")
 
 
 def seed() -> None:
     init_db()
+    ensure_member_2_schema()
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
@@ -32,12 +39,20 @@ def seed() -> None:
         cursor.execute("SELECT id, name FROM parking_areas")
         areas = {row["name"]: row["id"] for row in cursor.fetchall()}
 
-        for code, area_name, floor, slot_type, status in DEMO_SLOTS:
+        for code, area_name, floor, slot_type, status, road_no, building in DEMO_SLOTS:
             cursor.execute("""
                 INSERT IGNORE INTO slots
-                    (code, area_id, floor, slot_type, status, created_at, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-            """, (code, areas[area_name], floor, slot_type, status, now, now))
+                    (code, area_id, floor, slot_type, status, road_no, building_name,
+                     created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, (code, areas[area_name], floor, slot_type, status, road_no, building, now, now))
+
+        name, email, phone, password = DEMO_HOST
+        cursor.execute("""
+            INSERT IGNORE INTO users
+                (full_name, email, phone, password_hash, account_role, created_at)
+            VALUES (%s, %s, %s, %s, 'host', %s)
+        """, (name, email, phone, hash_password(password), now))
 
         db.commit()
         print("Seed complete.")

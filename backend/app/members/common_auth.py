@@ -131,8 +131,11 @@ def login(payload: LoginRequest, request: Request, response: Response) -> dict:
         db.close()
 
 
-@router.post("/logout")
-def logout(request: Request, response: Response) -> Response:
+@router.post("/logout", status_code=204)
+def logout(request: Request) -> Response:
+    # Build the response here: returning FastAPI's injected Response leaves its
+    # status unset, which crashes uvicorn.
+    response = Response(status_code=204)
     raw_token = request.cookies.get(SESSION_COOKIE)
     if raw_token:
         token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()

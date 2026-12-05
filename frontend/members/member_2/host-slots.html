@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parking Slots · Host Panel · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="host-slots.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">P</div>
+        <span class="brand-name">ParkingLagbe?</span>
+      </div>
+      <nav class="nav" aria-label="Host navigation">
+        <a class="nav-item is-disabled" aria-disabled="true">Dashboard</a>
+        <a class="nav-item is-active" href="#/" aria-current="page">Parking Slots</a>
+        <a class="nav-item is-disabled" aria-disabled="true">Attendants</a>
+        <a class="nav-item is-disabled" aria-disabled="true">Rates &amp; Fines</a>
+        <a class="nav-item is-disabled" aria-disabled="true">Vouchers</a>
+        <a class="nav-item is-disabled" aria-disabled="true">Analytics</a>
+      </nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <a class="nav-item" href="../../index.html">← Home</a>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main" id="view" aria-live="polite"></main>
+  </div>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="../../core/api.js"></script>
+  <script src="host-slots.js"></script>
+</body>
+</html>
