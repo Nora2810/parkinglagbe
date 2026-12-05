@@ -9,7 +9,7 @@
 
   window.ParkingLagbeAPI = {
     request(path, options = {}) {
-      return fetch(`${base}${path}`, options);
+      return fetch(`${base}${path}`, { credentials: "include", ...options });
     },
   };
 })();

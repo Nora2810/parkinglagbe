@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in | ParkingLagbe</title>
+  <link rel="stylesheet" href="core/main.css">
+</head>
+<body class="home-page">
+  <main class="home-card auth-card">
+    <a class="back-link" href="index.html">← ParkingLagbe</a>
+    <p class="eyebrow">YOUR PARKINGLAGBE ACCOUNT</p>
+    <h1 id="auth-title">Sign in</h1>
+    <div class="auth-tabs" role="tablist" aria-label="Account actions">
+      <button type="button" class="auth-tab" id="login-tab" aria-selected="true">Sign in</button>
+      <button type="button" class="auth-tab" id="register-tab" aria-selected="false">Register</button>
+    </div>
+
+    <form id="login-form" class="stack-form">
+      <label>Email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary-button" type="submit">Sign in</button>
+    </form>
+
+    <form id="register-form" class="stack-form" hidden>
+      <label>Full name<input name="full_name" autocomplete="name" minlength="2" maxlength="120" required></label>
+      <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <label>Phone<input name="phone" type="tel" autocomplete="tel" minlength="7" maxlength="30" required></label>
+      <label>Password<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required><small>Use at least 10 characters.</small></label>
+      <button class="primary-button" type="submit">Create account</button>
+    </form>
+    <p class="form-message" id="auth-message" role="status" aria-live="polite"></p>
+  </main>
+  <script src="core/api.js"></script>
+  <script src="auth.js"></script>
+</body>
+</html>

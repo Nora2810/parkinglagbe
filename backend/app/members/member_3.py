@@ -9,7 +9,9 @@ from enum import Enum
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.app.database import get_db, utcnow
+from backend.app.database import (assign_booking_owner, get_db, list_user_bookings,
+                                  user_owns_booking, utcnow)
+from backend.app.members.common_auth import CurrentDriver
 
 router = APIRouter(prefix="/api/v1")
 
@@ -93,6 +95,7 @@ class BookingTimeUpdate(BaseModel):
 
 class BookingResponse(BaseModel):
     id: int
+    user_id: int
     slot_id: int
     slot_code: str
     vehicle_plate: str
@@ -312,7 +315,8 @@ def booking_conflict_error(cursor, slot: dict, start_at: datetime,
 
 @router.get("/availability/dashboard", response_model=DashboardResponse,
             tags=["availability"])
-def dashboard(floor: str | None = None,
+def dashboard(user: CurrentDriver,
+              floor: str | None = None,
               slot_type: SlotType | None = Query(None, alias="type"),
               area_id: int | None = Query(None, ge=1)):
     db = get_db()
@@ -322,9 +326,18 @@ def dashboard(floor: str | None = None,
         db.close()
 
 
+@router.get("/bookings/mine", tags=["bookings"])
+def my_bookings(user: CurrentDriver) -> dict:
+    db = get_db()
+    try:
+        return {"bookings": list_user_bookings(db, user["id"])}
+    finally:
+        db.close()
+
+
 @router.post("/bookings", response_model=BookingResponse, status_code=201,
              tags=["bookings"])
-def create_booking(request: BookingRequest) -> BookingResponse:
+def create_booking(request: BookingRequest, user: CurrentDriver) -> BookingResponse:
     start_at = normalize_datetime(request.start_at)
     end_at = normalize_datetime(request.end_at)
     plate = request.vehicle_plate.strip().upper()
@@ -348,9 +361,10 @@ def create_booking(request: BookingRequest) -> BookingResponse:
             VALUES (%s, %s, %s, %s, 'pending', %s, %s)
         """, (slot["id"], plate, start_at, end_at, now, now))
         booking_id = cursor.lastrowid
+        assign_booking_owner(db, booking_id, user["id"])
         db.commit()
         return BookingResponse(
-            id=booking_id, slot_id=slot["id"], slot_code=slot["code"],
+            id=booking_id, user_id=user["id"], slot_id=slot["id"], slot_code=slot["code"],
             vehicle_plate=plate, start_at=start_at, end_at=end_at, status="pending",
         )
     except HTTPException:
@@ -366,7 +380,7 @@ def create_booking(request: BookingRequest) -> BookingResponse:
 
 @router.put("/bookings/{booking_id}", response_model=BookingResponse,
             tags=["bookings"])
-def update_booking(booking_id: int, request: BookingTimeUpdate) -> BookingResponse:
+def update_booking(booking_id: int, request: BookingTimeUpdate, user: CurrentDriver) -> BookingResponse:
     start_at = normalize_datetime(request.start_at)
     end_at = normalize_datetime(request.end_at)
     validate_booking_window(start_at, end_at)
@@ -380,6 +394,8 @@ def update_booking(booking_id: int, request: BookingTimeUpdate) -> BookingRespon
         """, (booking_id,))
         booking = cursor.fetchone()
         if booking is None:
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        if not user_owns_booking(db, booking_id, user["id"]):
             raise HTTPException(status_code=404, detail="Booking not found.")
         if booking["status"] not in ("pending", "confirmed"):
             raise HTTPException(status_code=409, detail="Only pending or confirmed bookings can be changed.")
@@ -398,7 +414,7 @@ def update_booking(booking_id: int, request: BookingTimeUpdate) -> BookingRespon
         """, (start_at, end_at, utcnow(), booking_id))
         db.commit()
         return BookingResponse(
-            id=booking_id, slot_id=slot["id"], slot_code=slot["code"],
+            id=booking_id, user_id=user["id"], slot_id=slot["id"], slot_code=slot["code"],
             vehicle_plate=booking["vehicle_plate"], start_at=start_at,
             end_at=end_at, status=booking["status"],
         )

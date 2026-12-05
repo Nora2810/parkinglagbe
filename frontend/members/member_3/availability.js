@@ -39,6 +39,22 @@
     node.textContent = live ? "Refreshing every 5 seconds" : "Connection problem; retrying";
   }
 
+  async function loadMyBookings() {
+    const container = el("my-bookings-list");
+    try {
+      const response = await api.request("/api/v1/bookings/mine", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const { bookings } = await response.json();
+      container.innerHTML = bookings.length ? bookings.map((booking) => `
+        <div class="record-row"><span><strong>${escapeHtml(booking.slot_code)}</strong> · ${escapeHtml(booking.area_name)} · ${escapeHtml(booking.vehicle_plate)}</span>
+        <span>${new Date(`${booking.start_at}Z`).toLocaleString()} – ${new Date(`${booking.end_at}Z`).toLocaleString()}</span><span>${escapeHtml(booking.status)}</span></div>`).join("")
+        : '<p class="muted">You have no bookings yet.</p>';
+    } catch (error) {
+      container.textContent = "Could not load your bookings. Refresh the page to retry.";
+      console.error("User bookings failed:", error);
+    }
+  }
+
   function showToast(message) {
     const node = el("toast");
     node.textContent = message;
@@ -363,6 +379,27 @@
 
   el("booking-form").addEventListener("submit", submitBooking);
 
-  loadDashboard();
-  startPolling();
+  el("logout-button").addEventListener("click", async () => {
+    await api.request("/api/v1/auth/logout", { method: "POST" });
+    window.location.assign("../../index.html");
+  });
+
+  async function initialize() {
+    try {
+      const response = await api.request("/api/v1/auth/me", { cache: "no-store" });
+      if (!response.ok) {
+        window.location.assign("../../auth.html?mode=login&next=%2Fmembers%2Fmember_3%2Favailability.html");
+        return;
+      }
+      const { user } = await response.json();
+      if (user.role !== "driver") { window.location.assign("../../index.html"); return; }
+      el("signed-in-user").textContent = `${user.full_name} · Driver`;
+      await Promise.all([loadDashboard(), loadMyBookings()]);
+      startPolling();
+    } catch (error) {
+      setLiveStatus(false);
+      console.error("Account lookup failed:", error);
+    }
+  }
+  initialize();
 })();

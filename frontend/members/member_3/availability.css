@@ -56,6 +56,9 @@ body {
 
 .brand-name { font-size: 19px; font-weight: 800; letter-spacing: -0.4px; }
 .role { color: var(--muted); font-size: 12px; font-weight: 700; }
+.account-nav { display: flex; align-items: center; gap: 12px; }
+.my-bookings { margin-top: 28px; }
+.my-bookings .record-row { color: var(--muted); font-size: 13px; }
 
 .hero {
   display: flex;

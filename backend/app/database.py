@@ -55,6 +55,24 @@ def init_db() -> None:
             INDEX ix_sessions_open (slot_id, exit_at),
             FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE SET NULL,
             FOREIGN KEY (slot_id) REFERENCES slots(id) ON DELETE CASCADE)""",
+        """CREATE TABLE IF NOT EXISTS users (
+            id INT AUTO_INCREMENT PRIMARY KEY, full_name VARCHAR(120) NOT NULL,
+            email VARCHAR(254) NOT NULL UNIQUE, phone VARCHAR(30) NOT NULL,
+            password_hash VARCHAR(255) NOT NULL,
+            account_role VARCHAR(20) NOT NULL DEFAULT 'driver',
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at DATETIME NOT NULL,
+            INDEX ix_users_role_active (account_role, is_active))""",
+        """CREATE TABLE IF NOT EXISTS auth_sessions (
+            token_hash CHAR(64) PRIMARY KEY, user_id INT NOT NULL,
+            expires_at DATETIME NOT NULL, created_at DATETIME NOT NULL,
+            INDEX ix_auth_sessions_user (user_id), INDEX ix_auth_sessions_expiry (expires_at),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)""",
+        """CREATE TABLE IF NOT EXISTS booking_owners (
+            booking_id INT PRIMARY KEY, user_id INT NOT NULL,
+            FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            INDEX ix_booking_owners_user (user_id))""",
     )
     db = get_db()
     try:
@@ -67,3 +85,93 @@ def init_db() -> None:
         db.commit()
     finally:
         db.close()
+
+
+def create_user(db, *, full_name: str, email: str, phone: str,
+                password_hash: str) -> int:
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            "INSERT INTO users (full_name,email,phone,password_hash,created_at) VALUES (%s,%s,%s,%s,%s)",
+            (full_name, email, phone, password_hash, utcnow()),
+        )
+        return int(cursor.lastrowid)
+    finally:
+        cursor.close()
+
+
+def get_user_by_email(db, email: str) -> dict | None:
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT id,full_name,email,phone,password_hash,account_role AS role,is_active
+                          FROM users WHERE email=%s""", (email,))
+        return cursor.fetchone()
+    finally:
+        cursor.close()
+
+
+def get_user_by_id(db, user_id: int) -> dict | None:
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id,full_name,email,phone,account_role AS role,is_active FROM users WHERE id=%s", (user_id,))
+        return cursor.fetchone()
+    finally:
+        cursor.close()
+
+
+def store_auth_session(db, token_hash: str, user_id: int, expires_at: datetime) -> None:
+    cursor = db.cursor()
+    try:
+        cursor.execute("INSERT INTO auth_sessions (token_hash,user_id,expires_at,created_at) VALUES (%s,%s,%s,%s)",
+                       (token_hash, user_id, expires_at, utcnow()))
+    finally:
+        cursor.close()
+
+
+def get_session_user(db, token_hash: str) -> dict | None:
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT u.id,u.full_name,u.email,u.phone,u.account_role AS role,u.is_active
+                          FROM auth_sessions s JOIN users u ON u.id=s.user_id
+                          WHERE s.token_hash=%s AND s.expires_at>%s""", (token_hash, utcnow()))
+        return cursor.fetchone()
+    finally:
+        cursor.close()
+
+
+def revoke_auth_session(db, token_hash: str) -> None:
+    cursor = db.cursor()
+    try:
+        cursor.execute("DELETE FROM auth_sessions WHERE token_hash=%s", (token_hash,))
+    finally:
+        cursor.close()
+
+
+def list_user_bookings(db, user_id: int) -> list[dict]:
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT b.id,b.slot_id,s.code AS slot_code,a.name AS area_name,
+                          b.vehicle_plate,b.start_at,b.end_at,b.status
+                          FROM booking_owners o JOIN bookings b ON b.id=o.booking_id
+                          JOIN slots s ON s.id=b.slot_id JOIN parking_areas a ON a.id=s.area_id
+                          WHERE o.user_id=%s ORDER BY b.start_at DESC""", (user_id,))
+        return list(cursor.fetchall())
+    finally:
+        cursor.close()
+
+
+def assign_booking_owner(db, booking_id: int, user_id: int) -> None:
+    cursor = db.cursor()
+    try:
+        cursor.execute("INSERT INTO booking_owners (booking_id,user_id) VALUES (%s,%s)", (booking_id, user_id))
+    finally:
+        cursor.close()
+
+
+def user_owns_booking(db, booking_id: int, user_id: int) -> bool:
+    cursor = db.cursor()
+    try:
+        cursor.execute("SELECT 1 FROM booking_owners WHERE booking_id=%s AND user_id=%s", (booking_id, user_id))
+        return cursor.fetchone() is not None
+    finally:
+        cursor.close()
