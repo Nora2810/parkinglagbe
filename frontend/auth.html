@@ -4,34 +4,112 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in | ParkingLagbe</title>
+  <meta name="description" content="Sign in or create your ParkingLagbe driver account.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="core/main.css">
+  <link rel="stylesheet" href="auth.css?v=3">
 </head>
-<body class="home-page">
-  <main class="home-card auth-card">
-    <a class="back-link" href="index.html">← ParkingLagbe</a>
-    <p class="eyebrow">YOUR PARKINGLAGBE ACCOUNT</p>
-    <h1 id="auth-title">Sign in</h1>
-    <div class="auth-tabs" role="tablist" aria-label="Account actions">
-      <button type="button" class="auth-tab" id="login-tab" aria-selected="true">Sign in</button>
-      <button type="button" class="auth-tab" id="register-tab" aria-selected="false">Register</button>
-    </div>
+<body class="auth-page">
+  <div class="auth-shell">
+    <aside class="auth-aside" aria-hidden="true">
+      <a class="auth-brand" href="index.html" tabindex="-1">
+        <span class="auth-brand-mark">P</span>
+        <span>ParkingLagbe?</span>
+      </a>
 
-    <form id="login-form" class="stack-form">
-      <label>Email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-      <button class="primary-button" type="submit">Sign in</button>
-    </form>
+      <div class="auth-aside-copy">
+        <p class="auth-kicker">SMART PARKING, DHAKA</p>
+        <h2>Find, book and pay for parking in one place.</h2>
+        <ul class="auth-points">
+          <li><span class="auth-point-icon">◎</span><div><strong>Live availability</strong><p>See vacant slots by area, floor and type before you leave.</p></div></li>
+          <li><span class="auth-point-icon">⌖</span><div><strong>Nearest slot, automatically</strong><p>Pick an area and we assign the closest slot that fits your vehicle.</p></div></li>
+          <li><span class="auth-point-icon">✓</span><div><strong>No double bookings</strong><p>Every reservation is checked against the whole time window.</p></div></li>
+        </ul>
+      </div>
 
-    <form id="register-form" class="stack-form" hidden>
-      <label>Full name<input name="full_name" autocomplete="name" minlength="2" maxlength="120" required></label>
-      <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
-      <label>Phone<input name="phone" type="tel" autocomplete="tel" minlength="7" maxlength="30" required></label>
-      <label>Password<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required><small>Use at least 10 characters.</small></label>
-      <button class="primary-button" type="submit">Create account</button>
-    </form>
-    <p class="form-message" id="auth-message" role="status" aria-live="polite"></p>
-  </main>
+      <p class="auth-aside-foot">CSE471 · Group 02 · Fall 2026</p>
+    </aside>
+
+    <main class="auth-main">
+      <div class="auth-panel">
+        <a class="auth-brand auth-brand-mobile" href="index.html">
+          <span class="auth-brand-mark">P</span>
+          <span>ParkingLagbe?</span>
+        </a>
+
+        <header class="auth-header">
+          <h1 id="auth-title">Welcome back</h1>
+          <p class="auth-subtitle" id="auth-subtitle">Sign in to manage your parking.</p>
+        </header>
+
+        <div class="auth-switch" role="tablist" aria-label="Account actions">
+          <button type="button" class="auth-switch-btn" id="login-tab" role="tab" aria-controls="login-form" aria-selected="true">Sign in</button>
+          <button type="button" class="auth-switch-btn" id="register-tab" role="tab" aria-controls="register-form" aria-selected="false">Create account</button>
+        </div>
+
+        <div class="auth-alert" id="auth-message" role="alert" aria-live="polite" hidden></div>
+
+        <form id="login-form" class="auth-form" role="tabpanel" aria-labelledby="login-tab" novalidate>
+          <div class="auth-field">
+            <label for="login-email">Email address</label>
+            <input id="login-email" name="email" type="email" autocomplete="username" maxlength="254" placeholder="you@example.com" required>
+            <p class="auth-error" data-error-for="email"></p>
+          </div>
+          <div class="auth-field">
+            <label for="login-password">Password</label>
+            <div class="auth-password">
+              <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="72" placeholder="Enter your password" required>
+              <button type="button" class="auth-reveal" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+            <p class="auth-error" data-error-for="password"></p>
+          </div>
+          <button class="auth-submit" type="submit" data-busy-label="Signing in…">Sign in</button>
+          <p class="auth-footnote">New to ParkingLagbe? <button type="button" class="auth-link" data-mode="register">Create a driver account</button></p>
+        </form>
+
+        <form id="register-form" class="auth-form" role="tabpanel" aria-labelledby="register-tab" novalidate hidden>
+          <div class="auth-field">
+            <label for="register-name">Full name</label>
+            <input id="register-name" name="full_name" autocomplete="name" minlength="2" maxlength="120" placeholder="Your full name" required>
+            <p class="auth-error" data-error-for="full_name"></p>
+          </div>
+          <div class="auth-row">
+            <div class="auth-field">
+              <label for="register-email">Email address</label>
+              <input id="register-email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" required>
+              <p class="auth-error" data-error-for="email"></p>
+            </div>
+            <div class="auth-field">
+              <label for="register-phone">Phone number</label>
+              <input id="register-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" minlength="7" maxlength="30" placeholder="01XXXXXXXXX" required>
+              <p class="auth-error" data-error-for="phone"></p>
+            </div>
+          </div>
+          <div class="auth-field">
+            <label for="register-password">Password</label>
+            <div class="auth-password">
+              <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" placeholder="At least 10 characters" aria-describedby="password-strength-label" required>
+              <button type="button" class="auth-reveal" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
+            <div class="auth-strength" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <p class="auth-hint" id="password-strength-label">Use at least 10 characters. Mixing letters, numbers and symbols makes it stronger.</p>
+            <p class="auth-error" data-error-for="password"></p>
+          </div>
+          <div class="auth-field">
+            <label for="register-confirm">Confirm password</label>
+            <input id="register-confirm" name="confirm_password" type="password" autocomplete="new-password" maxlength="72" placeholder="Re-enter your password" required>
+            <p class="auth-error" data-error-for="confirm_password"></p>
+          </div>
+          <button class="auth-submit" type="submit" data-busy-label="Creating account…">Create account</button>
+          <p class="auth-footnote">Registering as a driver. Host and attendant accounts are set up by the parking host.</p>
+          <p class="auth-footnote">Already have an account? <button type="button" class="auth-link" data-mode="login">Sign in</button></p>
+        </form>
+      </div>
+    </main>
+  </div>
   <script src="core/api.js"></script>
-  <script src="auth.js"></script>
+  <script src="auth.js?v=3"></script>
 </body>
 </html>
