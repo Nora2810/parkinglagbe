@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="auto-assign.css">
+  <link rel="stylesheet" href="auto-assign.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -24,9 +24,7 @@
   <main class="page">
     <section class="hero">
       <p class="eyebrow">AUTO-ASSIGN</p>
-      <h1>Pick an area.<br><span>We find the nearest slot.</span></h1>
-      <p class="lead">We match your vehicle type, check the whole time window, and pick the closest
-        free slot by distance and floor. If your area is full, we pick the next nearest one.</p>
+      <h1>Tell us where.<br><span>We find the nearest slot.</span></h1>
     </section>
 
     <div class="layout">
@@ -34,8 +32,10 @@
         <h2>Your request</h2>
 
         <label class="field">
-          <span class="lbl">PREFERRED AREA</span>
-          <select id="area" required></select>
+          <span class="lbl">PREFERRED LOCATION</span>
+          <input id="location" list="location-suggestions" maxlength="100" required
+            placeholder="e.g. Dhanmondi" autocomplete="off">
+          <datalist id="location-suggestions"></datalist>
         </label>
 
         <div class="row">
@@ -65,8 +65,9 @@
         </div>
 
         <div class="location">
-          <button class="btn" id="use-location" type="button">📍 Use my location</button>
-          <span class="muted" id="location-status">Optional. Without it, distance is measured from the area you pick.</span>
+          <button class="btn" id="use-location" type="button" disabled
+            title="Map-based current location is not active yet">📍 Use my current location <em>(coming soon)</em></button>
+          <span class="muted">Map location is turned off for now. We match by the place you type.</span>
         </div>
 
         <p class="form-message" id="form-message" role="alert"></p>
@@ -84,6 +85,6 @@
   </main>
 
   <script src="../../core/api.js"></script>
-  <script src="auto-assign.js"></script>
+  <script src="auto-assign.js?v=4"></script>
 </body>
 </html>

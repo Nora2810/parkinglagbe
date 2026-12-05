@@ -13,7 +13,7 @@
   const message = $("form-message");
   const resultEmpty = $("result-empty");
   const resultBody = $("result-body");
-  const state = { type: "Car", latitude: null, longitude: null, lastRequest: null };
+  const state = { type: "Car", lastRequest: null, preview: null, selectedId: null };
 
   async function api(path, options = {}) {
     let response;
@@ -64,49 +64,29 @@
     $("end").value = `${pad(end.getHours())}:00`;
   }
 
+  // Place names for typing suggestions (the driver can still type anything).
   async function loadAreas() {
     const areas = await api("/api/v1/auto-assign/areas");
-    $("area").innerHTML = areas.length
-      ? areas.map((a) => {
-        const total = Object.values(a.active_slots).reduce((x, y) => x + y, 0);
-        return `<option value="${a.id}">${esc(a.name)}${a.address ? ` · ${esc(a.address)}` : ""} (${total} active)</option>`;
-      }).join("")
-      : `<option value="">No parking areas yet</option>`;
+    $("location-suggestions").innerHTML = areas.map((a) =>
+      `<option value="${esc(a.name)}">${esc(a.address || "")}</option>`).join("");
   }
 
-  $("use-location").addEventListener("click", () => {
-    const status = $("location-status");
-    if (!navigator.geolocation) { status.textContent = "Location is not supported by this browser."; return; }
-    status.textContent = "Getting your location…";
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        state.latitude = pos.coords.latitude;
-        state.longitude = pos.coords.longitude;
-        status.textContent = "Using your current location for distance.";
-      },
-      () => {
-        state.latitude = state.longitude = null;
-        status.textContent = "Location unavailable. Distance is measured from the chosen area.";
-      },
-      { enableHighAccuracy: false, timeout: 8000 },
-    );
-  });
+  // Current location via map/GPS is inactive for now; the button stays disabled.
 
   function buildRequest() {
     const date = $("date").value;
     const start = new Date(`${date}T${$("start").value}`);
     const end = new Date(`${date}T${$("end").value}`);
-    if (!$("area").value) throw new Error("Choose a preferred area.");
+    const place = $("location").value.trim();
+    if (place.length < 2) { $("location").focus(); throw new Error("Type a preferred location, e.g. Dhanmondi."); }
     if (!date || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw new Error("Choose a date, start and end time.");
     if (end.getTime() === start.getTime()) throw new Error("End time must be after the start time.");
     if (end < start) end.setDate(end.getDate() + 1); // e.g. 23:00 → 01:00 ends next day
     if (start <= new Date()) throw new Error("Start time must be in the future.");
-    const body = {
-      area_id: Number($("area").value), vehicle_type: state.type,
+    return {
+      location: place, vehicle_type: state.type,
       start_at: start.toISOString(), end_at: end.toISOString(),
     };
-    if (state.latitude !== null) { body.latitude = state.latitude; body.longitude = state.longitude; }
-    return body;
   }
 
   /* ---------------------------------------------------------------- results */
@@ -132,19 +112,59 @@
     resultBody.innerHTML = html;
   }
 
+  const distanceText = (km) => distance(km).replace(" · ", "");
+
+  // The nearest slot is suggested, but the driver can pick any listed slot.
+  function spotItem(s, data, showArea = false) {
+    const nearest = s.id === data.slot.id;
+    const picked = s.id === state.selectedId;
+    return `
+      <li>
+        <button type="button" class="spot ${picked ? "is-picked" : ""}" data-slot-id="${s.id}"
+          role="radio" aria-checked="${picked}">
+          <span><span class="code">${esc(s.code)}</span>${showArea ? ` · ${esc(s.area_name)}` : ""} · Floor ${esc(s.floor)}${nearest ? `<span class="tag tag-soft">Nearest</span>` : ""}${picked ? `<span class="tag">Selected</span>` : ""}
+            ${s.address ? `<small>${esc(s.address)}</small>` : ""}</span>
+          <span class="muted">${distanceText(s.distance_km)}</span>
+        </button>
+      </li>`;
+  }
+
   function renderPreview(data) {
+    state.preview = data;
+    state.selectedId = state.selectedId && [...data.available, ...data.nearby].some((s) => s.id === state.selectedId)
+      ? state.selectedId : data.slot.id;
+    const all = [...data.available, ...data.nearby];
+    const picked = all.find((s) => s.id === state.selectedId) || data.slot;
+    const places = data.matched_areas.join(", ");
+    const type = esc(data.slot.type.toUpperCase());
     showResult(`
-      ${slotCard(data.slot)}
+      ${slotCard(picked)}
       <p class="notice ${data.fallback ? "is-fallback" : ""}">${esc(data.message)}</p>
-      ${data.alternatives.length ? `
-        <p class="lbl" style="margin-top:16px">NEXT NEAREST</p>
-        <ul class="alts">${data.alternatives.map((s) => `
-          <li><span><span class="code">${esc(s.code)}</span> · ${esc(s.area_name)} · Floor ${esc(s.floor)}</span>
-              <span class="muted">${distance(s.distance_km).replace(" · ", "")}</span></li>`).join("")}
-        </ul>` : ""}
-      <div class="actions"><button class="btn btn-primary" id="confirm" type="button">Book this slot</button></div>`);
+      <p class="muted pick-hint">Nearest slot is selected for you. Tap any other slot below to choose it instead.</p>
+      <div class="spots-head">
+        <p class="lbl">FREE ${type} SLOTS IN ${esc(places.toUpperCase())}</p>
+        <span class="muted">${data.available.length} available</span>
+      </div>
+      ${data.available.length
+        ? `<ul class="alts" role="radiogroup" aria-label="Slots in ${esc(places)}">${data.available.map((s) => spotItem(s, data)).join("")}</ul>`
+        : `<p class="muted">None free for this vehicle type and time.</p>`}
+      ${data.nearby.length ? `
+        <div class="spots-head">
+          <p class="lbl">NEARBY, WITHIN ${esc(data.radius_km)} KM</p>
+          <span class="muted">${data.nearby.length} available</span>
+        </div>
+        <ul class="alts" role="radiogroup" aria-label="Nearby slots">${data.nearby.map((s) => spotItem(s, data, true)).join("")}</ul>` : ""}
+      <div class="actions"><button class="btn btn-primary" id="confirm" type="button">Book ${esc(picked.code)}</button></div>`);
     $("confirm").addEventListener("click", confirmBooking);
   }
+
+  resultBody.addEventListener("click", (e) => {
+    const button = e.target.closest("[data-slot-id]");
+    if (!button || !state.preview) return;
+    state.selectedId = Number(button.dataset.slotId);
+    renderPreview(state.preview);
+    resultBody.querySelector(`[data-slot-id="${state.selectedId}"]`)?.focus();
+  });
 
   async function confirmBooking() {
     const plate = $("plate").value.trim();
@@ -152,16 +172,18 @@
     const button = $("confirm");
     button.disabled = true;
     message.textContent = "";
+    const body = { ...state.lastRequest, vehicle_plate: plate };
+    // Picked a slot other than the suggested nearest one: book exactly that slot.
+    if (state.selectedId && state.selectedId !== state.preview?.slot.id) body.slot_id = state.selectedId;
     try {
-      const booking = await api("/api/v1/auto-assign/book", {
-        method: "POST", body: JSON.stringify({ ...state.lastRequest, vehicle_plate: plate }),
-      });
+      const booking = await api("/api/v1/auto-assign/book", { method: "POST", body: JSON.stringify(body) });
+      state.preview = null;
       showResult(`
         ${slotCard(booking.slot)}
         <p class="notice is-success">Booking #${booking.id} created for ${esc(booking.vehicle_plate)},
           ${esc(fmtTime(booking.start_at))} – ${esc(fmtTime(booking.end_at))}.
           Status: <strong>Pending</strong> until the pre-payment is verified.</p>
-        ${booking.fallback ? `<p class="notice is-fallback">${esc(booking.message)}</p>` : ""}`);
+        ${body.slot_id || booking.fallback ? `<p class="notice ${body.slot_id ? "" : "is-fallback"}">${esc(booking.message)}</p>` : ""}`);
     } catch (error) {
       message.textContent = error.message;
       button.disabled = false;
@@ -177,6 +199,7 @@
     button.disabled = true;
     try {
       state.lastRequest = body;
+      state.selectedId = null;
       renderPreview(await api("/api/v1/auto-assign/preview", { method: "POST", body: JSON.stringify(body) }));
     } catch (error) {
       message.textContent = error.message;

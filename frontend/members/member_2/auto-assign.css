@@ -99,3 +99,17 @@ button { cursor: pointer; }
   .topbar { padding: 12px 16px; }
   .row, .row-3 { grid-template-columns: 1fr; }
 }
+
+/* typed location + available spots (v2) */
+#use-location:disabled { cursor: not-allowed; opacity: .55; }
+#use-location em { font-style: normal; font-size: 12px; color: var(--muted); }
+.spots-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 18px; }
+.alts li { padding: 0; border: 0; }
+.spot { display: flex; width: 100%; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: #fff; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
+.spot:hover { border-color: #9fb3a6; }
+.spot:focus-visible { outline: 3px solid rgba(31, 122, 77, .3); outline-offset: 1px; }
+.spot.is-picked { border: 2px solid var(--deep); padding: 7px 9px; background: var(--sage); }
+.tag-soft { background: #e6f7b8 !important; color: var(--deep) !important; }
+.pick-hint { margin: 10px 0 0; }
+.alts li .tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--deep); color: #fff; font-size: 11px; font-weight: 700; }
+.alts li small { display: block; color: var(--muted); font-size: 12px; }

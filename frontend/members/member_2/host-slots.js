@@ -255,14 +255,17 @@
           <div class="panel">
             <p class="lbl">SLOT PREVIEW</p>
             <div class="preview">
-              <span class="code" id="pv-code">${esc(slot.code || "?")}</span>
+              <div class="preview-main">
+                <span class="code" id="pv-code">${esc(slot.code || "?")}</span>
+                <span class="preview-sub" id="pv-sub"></span>
+              </div>
               <span class="type-badge" id="pv-icon"></span>
             </div>
             <div class="preview-tags" id="pv-tags"></div>
-            <p class="address" id="pv-addr"></p>
+            <dl class="preview-details" id="pv-details"></dl>
           </div>
           <div class="map-box">
-            <div><strong>Map pin</strong><br>Picking the location on the map will be added later.<br>The address above is saved with the slot.</div>
+            <div><strong>🗺 Map coming soon</strong><br>Pinning the slot's location on a map will be introduced soon.</div>
           </div>
         </section>
       </div>`;
@@ -270,12 +273,40 @@
     const $ = (sel) => view.querySelector(sel);
     const form = $("#form");
 
+    // Existing slots, used to show the Slot ID a new slot will get (same rule as the server).
+    let known = { areas: [], codes: [] };
+    // An area typed in any case reuses the existing area (as the server does).
+    function areaName() {
+      const typed = draft.area.trim().replace(/\s+/g, " ");
+      return known.areas.find((a) => a.toLowerCase() === typed.toLowerCase()) || typed;
+    }
+    function expectedCode() {
+      const existing = areaName();
+      if (!existing) return "?";
+      const letter = (existing.toUpperCase().match(/[A-Z]/) || ["S"])[0];
+      const used = known.codes.map((c) => c.match(new RegExp(`^${letter}-(\\d+)$`))).filter(Boolean).map((m) => Number(m[1]));
+      return `${letter}-${Math.max(100, ...used) + 1}`;
+    }
+
     function refreshPreview() {
+      const value = (v) => (v && v.trim() ? esc(v.trim()) : `<span class="missing">Not given yet</span>`);
+      const floor = draft.floor.trim().toUpperCase();
+      const area = areaName();
+      const code = slot.code || expectedCode();
+      $("#pv-code").textContent = code;
+      $("#pv-code").title = slot.code ? "" : "Expected Slot ID, confirmed when you save";
+      $("#pv-sub").textContent = [area || "Area", floor ? `Floor ${floor}` : "Floor"].join(" · ");
       $("#pv-icon").textContent = TYPE_ICON[draft.type] || "P";
       $("#pv-tags").innerHTML = `${typeTag(draft.type)}${statusTag(draft.status)}${
-        draft.floor ? `<span class="tag">Floor ${esc(draft.floor.toUpperCase())}</span>` : `<span class="tag">Floor no</span>`}`;
-      const parts = [draft.area, draft.road_no && `Road ${draft.road_no}`, draft.building_name].filter(Boolean);
-      $("#pv-addr").textContent = parts.length ? parts.join(" · ") : "Address Details";
+        floor ? `<span class="tag">Floor ${esc(floor)}</span>` : ""}`;
+      $("#pv-details").innerHTML = `
+        <div><dt>Slot ID</dt><dd>${slot.code ? esc(slot.code) : code === "?" ? `<span class="missing">Generated from the area</span>` : `${esc(code)} <span class="missing">(on save)</span>`}</dd></div>
+        <div><dt>Area</dt><dd>${value(area)}</dd></div>
+        <div><dt>Floor</dt><dd>${floor ? esc(floor) : value("")}</dd></div>
+        <div><dt>Road no.</dt><dd>${value(draft.road_no)}</dd></div>
+        <div><dt>House / building</dt><dd>${value(draft.building_name)}</dd></div>
+        <div><dt>Type</dt><dd>${esc(draft.type)}</dd></div>
+        <div><dt>Status</dt><dd>${draft.status === "maintenance" ? "Maintenance" : "Active"}</dd></div>`;
       const warn = draft.status === "maintenance" && slot.upcoming_bookings > 0;
       const note = $("#maint-note");
       note.classList.toggle("is-warn", warn);
@@ -288,6 +319,8 @@
     // Suggest existing areas (not required – hosts can type a new one).
     api().then((d) => {
       $("#area-list").innerHTML = d.options.areas.map((a) => `<option value="${esc(a.name)}">`).join("");
+      known = { areas: d.options.areas.map((a) => a.name), codes: d.items.map((x) => x.code) };
+      refreshPreview();
     }).catch(() => {});
 
     form.addEventListener("input", (e) => {

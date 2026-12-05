@@ -146,6 +146,14 @@ td.code { font-family: var(--mono); font-weight: 700; }
 }
 .preview-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .address { font-size: 12px; color: var(--muted); }
+.preview-main { display: grid; gap: 4px; min-width: 0; }
+.preview-sub { color: #c9d8cf; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.preview-details { display: grid; gap: 0; margin: 6px 0 0; font-size: 13px; }
+.preview-details > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #e1e6de; }
+.preview-details > div:last-child { border-bottom: 0; }
+.preview-details dt { color: var(--muted); }
+.preview-details dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.preview-details .missing { color: #9aa79f; font-weight: 500; font-style: italic; }
 .map-box {
   margin-top: 14px; min-height: 170px; border-radius: 12px; border: 2px dashed #bcc9c0;
   background: repeating-linear-gradient(45deg, #eef2ec, #eef2ec 12px, #e5ebe2 12px, #e5ebe2 24px);

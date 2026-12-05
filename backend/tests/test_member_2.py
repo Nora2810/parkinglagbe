@@ -7,10 +7,13 @@ import pytest
 from pydantic import ValidationError
 
 from backend.app.members.member_2 import (
+    AssignRequest,
     SlotIn,
     address_label,
     floor_level,
     haversine_km,
+    match_areas,
+    within_reach,
     next_slot_code,
     rank_candidates,
 )
@@ -74,7 +77,7 @@ def test_preferred_area_first_then_lowest_floor():
         slot(2, "G-201", 2, "G", GULSHAN),
         slot(3, "D-101", 1, "1", DHANMONDI),
     ]
-    ranked = rank_candidates(candidates, preferred_area_id=1, origin=DHANMONDI)
+    ranked = rank_candidates(candidates, preferred_area_ids={1}, origin=DHANMONDI)
     assert [s["code"] for s in ranked] == ["D-101", "D-103", "G-201"]
     assert ranked[0]["distance_km"] == 0
 
@@ -85,7 +88,7 @@ def test_falls_back_to_next_nearest_area_when_preferred_is_full():
         slot(10, "G-201", 2, "1", GULSHAN),
         slot(11, "M-101", 3, "1", MOTIJHEEL),
     ]
-    ranked = rank_candidates(candidates, preferred_area_id=1, origin=DHANMONDI)
+    ranked = rank_candidates(candidates, preferred_area_ids={1}, origin=DHANMONDI)
     nearest = min(candidates, key=lambda s: haversine_km(*DHANMONDI, s["latitude"], s["longitude"]))
     assert ranked[0]["code"] == nearest["code"]
     assert ranked[0]["distance_km"] <= ranked[1]["distance_km"]
@@ -98,7 +101,7 @@ def test_driver_location_changes_the_ranking_inside_an_area():
         slot(1, "D-101", 1, "G", DHANMONDI),
         slot(2, "D-201", 1, "G", near_driver),
     ]
-    ranked = rank_candidates(candidates, preferred_area_id=1, origin=near_driver)
+    ranked = rank_candidates(candidates, preferred_area_ids={1}, origin=near_driver)
     assert ranked[0]["code"] == "D-201"
 
 
@@ -107,8 +110,68 @@ def test_slots_without_coordinates_go_last_and_no_origin_uses_floor():
         {"id": 1, "code": "X-102", "area_id": 2, "floor": "3", "latitude": None, "longitude": None},
         slot(2, "G-201", 2, "2", GULSHAN),
     ]
-    ranked = rank_candidates(candidates, preferred_area_id=9, origin=DHANMONDI)
+    ranked = rank_candidates(candidates, preferred_area_ids={9}, origin=DHANMONDI)
     assert [s["code"] for s in ranked] == ["G-201", "X-102"]
 
-    ranked = rank_candidates(candidates, preferred_area_id=9, origin=None)
+    ranked = rank_candidates(candidates, preferred_area_ids={9}, origin=None)
     assert [s["code"] for s in ranked] == ["G-201", "X-102"]  # floor 2 before floor 3
+
+
+# ---- Module 2 F2: typed preferred location ----------------------------------
+
+AREAS = [
+    {"id": 1, "name": "Dhanmondi", "address": "Road 27, Dhanmondi"},
+    {"id": 2, "name": "Gulshan", "address": "Gulshan Avenue"},
+    {"id": 3, "name": "Gulshan 2", "address": "Gulshan Circle 2"},
+    {"id": 4, "name": "Motijheel", "address": "Shapla Chattar"},
+]
+
+
+@pytest.mark.parametrize("query, expected", [
+    ("Dhanmondi", [1]),
+    ("  dhanMONDI ", [1]),       # case and spaces do not matter
+    ("dhan", [1]),               # partial name
+    ("road 27", [1]),            # matches the address too
+    ("gulshan", [2, 3]),         # every area with that name
+    ("Gulshan 2", [3]),
+    ("parking near motijheel", [4]),  # falls back to individual words
+    ("Uttara", []),
+    ("", []),
+])
+def test_match_areas(query, expected):
+    assert [a["id"] for a in match_areas(query, AREAS)] == expected
+
+
+def test_typed_location_slots_first_even_if_another_area_is_closer_to_origin():
+    candidates = [
+        slot(1, "G-201", 2, "G", GULSHAN),
+        slot(2, "G2-301", 3, "1", GULSHAN),
+        slot(3, "D-101", 1, "B2", DHANMONDI),
+    ]
+    ranked = rank_candidates(candidates, preferred_area_ids={2, 3}, origin=DHANMONDI)
+    assert [s["code"] for s in ranked] == ["G-201", "G2-301", "D-101"]
+    assert [s["in_location"] for s in ranked] == [True, True, False]
+
+
+def test_assign_request_cleans_location():
+    window = {"vehicle_type": "Car", "start_at": "2030-01-01T08:00:00Z", "end_at": "2030-01-01T10:00:00Z"}
+    assert AssignRequest(location="  Dhan   mondi ", **window).location == "Dhan mondi"
+    with pytest.raises(ValidationError):
+        AssignRequest(location="  ", **window)
+    with pytest.raises(ValidationError):
+        AssignRequest(location="--", **window)
+
+
+def test_only_slots_around_the_location_are_kept():
+    kalabagan = (23.7495, 90.3835)  # ~1 km from Dhanmondi
+    candidates = [
+        slot(1, "G-201", 2, "1", GULSHAN),      # ~6.2 km away: too far
+        slot(2, "K-101", 5, "G", kalabagan),
+        {"id": 3, "code": "X-101", "area_id": 6, "floor": "G", "latitude": None, "longitude": None},
+    ]
+    kept = within_reach(rank_candidates(candidates, preferred_area_ids={1}, origin=DHANMONDI), radius_km=3)
+    assert [s["code"] for s in kept] == ["K-101"]
+
+    candidates.append(slot(4, "D-101", 1, "B2", DHANMONDI))
+    kept = within_reach(rank_candidates(candidates, preferred_area_ids={1}, origin=DHANMONDI), radius_km=3)
+    assert [s["code"] for s in kept] == ["D-101", "K-101"]

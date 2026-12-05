@@ -12,15 +12,20 @@ Module 1 F2 - Parking Slot Administration & Type Restrictions (host panel)
     (member_3's dashboard and lock_bookable_slot only use status='active').
 
 Module 2 F2 - Auto-Assignment of Nearest Slot (driver)
-    GET    /api/v1/auto-assign/areas       areas the driver can prefer
+    GET    /api/v1/auto-assign/areas       known places (typing suggestions)
     POST   /api/v1/auto-assign/preview     which slot would be assigned
-    POST   /api/v1/auto-assign/book        assign it and create a pending booking
+    POST   /api/v1/auto-assign/book        book the assigned slot, or one the driver
+                                           picked from the list (slot_id)
 
+    The driver types a preferred location ("Dhanmondi", "dhan", "Gulshan 2").
+    It is matched against parking area names and addresses (match_areas).
     Candidates are active slots whose type matches the vehicle type and that
-    are free for the whole requested window. They are ranked by: preferred
-    area first, then distance from the driver (or from the preferred area
-    when the driver shares no location), then floor level, then slot ID. When
-    the preferred area is full the next nearest slot elsewhere is used.
+    are free for the whole requested window. They are ranked by: inside the
+    matched location first, then distance from that location (or from the
+    driver, if coordinates are sent; the map/GPS option is off in the UI for
+    now), then floor level, then slot ID. When the location has no free slot
+    the nearest slot in an area around it (within NEARBY_KM) is used; areas
+    further away are never offered.
 """
 
 from __future__ import annotations
@@ -52,6 +57,7 @@ assign_router = APIRouter(prefix="/api/v1/auto-assign", tags=["auto-assign"])
 
 FLOOR_RE = re.compile(r"^[A-Za-z0-9-]{1,10}$")
 DUPLICATE_KEY = 1062
+NEARBY_KM = 3.0  # "around" the typed place: fallback slots must be this close
 
 
 # ---------------------------------------------------------------------------
@@ -138,13 +144,44 @@ def floor_level(floor: str) -> int:
     return int(digits[0]) if digits else 99
 
 
-def rank_candidates(candidates: list[dict], preferred_area_id: int,
+def normalize_place(text: str) -> str:
+    """Lower-case and collapse whitespace/punctuation: ' Dhanmondi,  Road 27 ' -> 'dhanmondi road 27'."""
+    return " ".join(re.sub(r"[^\w]+", " ", (text or "").lower()).split())
+
+
+def match_areas(query: str, areas: list[dict]) -> list[dict]:
+    """Areas whose name or address matches the typed location.
+
+    1. The whole query appears in the name or address ("dhan" -> Dhanmondi).
+    2. Otherwise any word of 3+ letters from the query appears in the name or
+       address ("parking near gulshan" -> Gulshan).
+    Each area needs: id, name, address.
+    """
+    q = normalize_place(query)
+    if not q:
+        return []
+
+    def haystack(area: dict) -> str:
+        return normalize_place(f"{area.get('name') or ''} {area.get('address') or ''}")
+
+    exact = [a for a in areas if q in haystack(a)]
+    if exact:
+        return exact
+    words = [w for w in q.split() if len(w) >= 3]
+    return [a for a in areas if any(w in haystack(a) for w in words)]
+
+
+def rank_candidates(candidates: list[dict], preferred_area_ids: set[int] | int,
                     origin: tuple[float, float] | None) -> list[dict]:
     """Order free slots nearest-first and annotate each with distance_km.
 
     Each candidate needs: id, code, area_id, floor, latitude, longitude.
-    origin is the driver's (lat, lng), or the preferred area's position.
+    preferred_area_ids are the areas matching the driver's location.
+    origin is the driver's (lat, lng), or the centre of the matched areas.
     """
+    if isinstance(preferred_area_ids, int):
+        preferred_area_ids = {preferred_area_ids}
+    preferred = {int(i) for i in preferred_area_ids}
     ranked = []
     for slot in candidates:
         distance = None
@@ -152,15 +189,22 @@ def rank_candidates(candidates: list[dict], preferred_area_id: int,
             distance = haversine_km(origin[0], origin[1],
                                     float(slot["latitude"]), float(slot["longitude"]))
         ranked.append({**slot, "distance_km": None if distance is None else round(distance, 2),
-                       "floor_level": floor_level(slot["floor"])})
+                       "floor_level": floor_level(slot["floor"]),
+                       "in_location": int(slot["area_id"]) in preferred})
     ranked.sort(key=lambda s: (
-        int(s["area_id"]) != int(preferred_area_id),
+        not s["in_location"],
         s["distance_km"] is None,
         s["distance_km"] if s["distance_km"] is not None else 0.0,
         s["floor_level"],
         s["code"],
     ))
     return ranked
+
+
+def within_reach(ranked: list[dict], radius_km: float = NEARBY_KM) -> list[dict]:
+    """Keep slots in the typed place plus those within radius_km around it."""
+    return [s for s in ranked if s["in_location"]
+            or (s["distance_km"] is not None and s["distance_km"] <= radius_km)]
 
 
 # ---------------------------------------------------------------------------
@@ -461,16 +505,30 @@ def delete_slot(slot_id: int, host: CurrentHost) -> Response:
 
 
 class AssignRequest(BaseModel):
-    area_id: int = Field(gt=0, description="Preferred parking area")
+    location: str = Field(min_length=2, max_length=100,
+                          description="Preferred place, e.g. Dhanmondi")
     vehicle_type: SlotType
     start_at: datetime
     end_at: datetime
+    # Optional driver position. The map / current-location option is turned
+    # off in the UI for now, so normally the location text is all we get.
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+
+    @field_validator("location")
+    @classmethod
+    def _clean_location(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if len(normalize_place(value)) < 2:
+            raise ValueError("Enter a place name, e.g. Dhanmondi.")
+        return value
 
 
 class AssignBookRequest(AssignRequest):
     vehicle_plate: str = Field(min_length=2, max_length=30)
+    # The nearest slot is suggested, but the driver may pick any slot from the
+    # preview list (in the place or around it). None = take the nearest.
+    slot_id: int | None = Field(default=None, gt=0)
 
 
 class AssignedSlot(BaseModel):
@@ -482,18 +540,25 @@ class AssignedSlot(BaseModel):
     floor: str
     type: SlotType
     distance_km: float | None
+    in_location: bool
 
 
 class AssignPreview(BaseModel):
+    location: str
+    matched_areas: list[str]
     slot: AssignedSlot
     fallback: bool
     message: str
-    alternatives: list[AssignedSlot]
+    radius_km: float
+    available: list[AssignedSlot]      # every free matching slot in the location
+    nearby: list[AssignedSlot]         # free matching slots in areas around it
 
 
 class AssignBooking(BaseModel):
     id: int
     user_id: int
+    location: str
+    matched_areas: list[str]
     slot: AssignedSlot
     fallback: bool
     message: str
@@ -516,7 +581,7 @@ def _free_candidates(cursor, vehicle_type: SlotType, start_at: datetime,
                      end_at: datetime) -> list[dict]:
     """Active slots of this type with no booking or stay overlapping the window."""
     cursor.execute("""
-        SELECT s.id, s.code, s.area_id, s.floor, s.slot_type,
+        SELECT s.id, s.code, s.area_id, s.floor, s.slot_type, s.road_no, s.building_name,
                a.name AS area_name, a.address, a.latitude, a.longitude
         FROM slots s JOIN parking_areas a ON a.id = s.area_id
         WHERE s.slot_type = %s AND s.status = 'active' AND a.is_active = 1
@@ -541,42 +606,65 @@ def _validated_window(payload: AssignRequest) -> tuple[datetime, datetime]:
     return start_at, end_at
 
 
+def _matched_location(cursor, payload: AssignRequest) -> list[dict]:
+    cursor.execute("""SELECT id, name, address, latitude, longitude
+                      FROM parking_areas WHERE is_active = 1 ORDER BY name""")
+    matched = match_areas(payload.location, list(cursor.fetchall()))
+    if not matched:
+        raise HTTPException(status_code=404, detail=(
+            f'No parking area matches "{payload.location}". '
+            "Try an area name such as Dhanmondi or Gulshan."
+        ))
+    return matched
+
+
 def _ranked_for(cursor, payload: AssignRequest, start_at: datetime,
-                end_at: datetime) -> tuple[dict, list[dict]]:
-    cursor.execute("""SELECT id, name, latitude, longitude FROM parking_areas
-                      WHERE id = %s AND is_active = 1""", (payload.area_id,))
-    area = cursor.fetchone()
-    if area is None:
-        raise HTTPException(status_code=404, detail="Preferred parking area not found.")
+                end_at: datetime) -> tuple[list[dict], list[dict]]:
+    """(matched areas, free slots ranked nearest-first from the location)."""
+    matched = _matched_location(cursor, payload)
     if payload.latitude is not None and payload.longitude is not None:
         origin = (payload.latitude, payload.longitude)
-    elif area["latitude"] is not None and area["longitude"] is not None:
-        origin = (float(area["latitude"]), float(area["longitude"]))
     else:
-        origin = None
+        # Centre of the matched areas that have coordinates.
+        points = [(float(a["latitude"]), float(a["longitude"])) for a in matched
+                  if a["latitude"] is not None and a["longitude"] is not None]
+        origin = (sum(p[0] for p in points) / len(points),
+                  sum(p[1] for p in points) / len(points)) if points else None
     candidates = _free_candidates(cursor, payload.vehicle_type, start_at, end_at)
-    return area, rank_candidates(candidates, area["id"], origin)
+    ranked = rank_candidates(candidates, {a["id"] for a in matched}, origin)
+    return matched, within_reach(ranked)
 
 
 def _assigned(slot: dict) -> AssignedSlot:
+    if slot.get("road_no") or slot.get("building_name"):
+        address = address_label(slot["area_name"], slot.get("road_no"), slot.get("building_name"))
+    else:
+        address = slot.get("address")
     return AssignedSlot(
         id=slot["id"], code=slot["code"], area_id=slot["area_id"], area_name=slot["area_name"],
-        address=slot.get("address"), floor=slot["floor"], type=SlotType(slot["slot_type"]),
-        distance_km=slot.get("distance_km"),
+        address=address, floor=slot["floor"], type=SlotType(slot["slot_type"]),
+        distance_km=slot.get("distance_km"), in_location=bool(slot.get("in_location")),
     )
 
 
-def _message(area: dict, slot: dict) -> tuple[bool, str]:
-    if int(slot["area_id"]) == int(area["id"]):
-        return False, f"Nearest free slot in {area['name']}: {slot['code']} (floor {slot['floor']})."
-    return True, (f"{area['name']} has no free slot for this vehicle type and time. "
-                  f"Assigned the next nearest slot {slot['code']} in {slot['area_name']}.")
+def _place_label(matched: list[dict]) -> str:
+    names = [a["name"] for a in matched]
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
-def _no_slot_error(payload: AssignRequest) -> HTTPException:
+def _message(matched: list[dict], slot: dict, vehicle_type: SlotType) -> tuple[bool, str]:
+    if slot.get("in_location"):
+        return False, (f"Nearest free {vehicle_type.value} slot in {slot['area_name']}: "
+                       f"{slot['code']} (floor {slot['floor']}).")
+    away = f", {slot['distance_km']} km away" if slot.get("distance_km") is not None else ""
+    return True, (f"{_place_label(matched)} has no free {vehicle_type.value} slot for that time. "
+                  f"Assigned the nearest slot around it: {slot['code']} in {slot['area_name']}{away}.")
+
+
+def _no_slot_error(payload: AssignRequest, matched: list[dict]) -> HTTPException:
     return HTTPException(status_code=409, detail=(
-        f"No free {payload.vehicle_type.value} slot is available in any area for that time. "
-        "Try a different time window."
+        f"No free {payload.vehicle_type.value} slot in or around {_place_label(matched)} "
+        f"(within {NEARBY_KM:g} km) for that time. Try a different time or place."
     ))
 
 
@@ -614,12 +702,17 @@ def assign_preview(payload: AssignRequest, user: CurrentDriver):
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        area, ranked = _ranked_for(cursor, payload, start_at, end_at)
+        matched, ranked = _ranked_for(cursor, payload, start_at, end_at)
         if not ranked:
-            raise _no_slot_error(payload)
-        fallback, message = _message(area, ranked[0])
-        return AssignPreview(slot=_assigned(ranked[0]), fallback=fallback, message=message,
-                             alternatives=[_assigned(s) for s in ranked[1:6]])
+            raise _no_slot_error(payload, matched)
+        fallback, message = _message(matched, ranked[0], payload.vehicle_type)
+        return AssignPreview(
+            location=payload.location, matched_areas=[a["name"] for a in matched],
+            slot=_assigned(ranked[0]), fallback=fallback, message=message,
+            radius_km=NEARBY_KM,
+            available=[_assigned(s) for s in ranked if s["in_location"]],
+            nearby=[_assigned(s) for s in ranked if not s["in_location"]][:10],
+        )
     finally:
         cursor.close()
         db.close()
@@ -635,7 +728,10 @@ def assign_and_book(payload: AssignBookRequest, user: CurrentDriver):
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        area, ranked = _ranked_for(cursor, payload, start_at, end_at)
+        matched, ranked = _ranked_for(cursor, payload, start_at, end_at)
+        if payload.slot_id is not None:
+            # Only a slot that is still free and in/around the place may be picked.
+            ranked = [c for c in ranked if c["id"] == payload.slot_id]
         for candidate in ranked:
             # Lock the slot row, then re-check: another driver may have taken it.
             locked = lock_bookable_slot(cursor, candidate["id"])
@@ -652,16 +748,26 @@ def assign_and_book(payload: AssignBookRequest, user: CurrentDriver):
             booking_id = cursor.lastrowid
             assign_booking_owner(db, booking_id, user["id"])
             db.commit()
-            fallback, message = _message(area, candidate)
+            fallback, message = _message(matched, candidate, payload.vehicle_type)
+            if payload.slot_id is not None:
+                away = (f", {candidate['distance_km']} km away"
+                        if candidate.get("distance_km") is not None else "")
+                message = f"You picked {candidate['code']} in {candidate['area_name']}{away}."
             return AssignBooking(
-                id=booking_id, user_id=user["id"], slot=_assigned(candidate),
+                id=booking_id, user_id=user["id"], location=payload.location,
+                matched_areas=[a["name"] for a in matched], slot=_assigned(candidate),
                 fallback=fallback, message=message, vehicle_plate=plate,
                 # Stored as naive UTC; send it with its timezone for the browser.
                 start_at=start_at.replace(tzinfo=timezone.utc),
                 end_at=end_at.replace(tzinfo=timezone.utc), status="pending",
             )
         db.rollback()
-        raise _no_slot_error(payload)
+        if payload.slot_id is not None:
+            raise HTTPException(status_code=409, detail=(
+                "That slot is no longer free for this time, or it is not in or around "
+                f"{_place_label(matched)}. Press Find nearest slot again to refresh the list."
+            ))
+        raise _no_slot_error(payload, matched)
     except HTTPException:
         db.rollback()
         raise

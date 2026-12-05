@@ -125,8 +125,8 @@ After you sign in, the home page shows the links for your role.
 | `GET/POST /api/v1/host/slots`                                     | Host   | M1 F2: list (filters `q, area_id, floor, type, status`) / create |
 | `GET/PUT/DELETE /api/v1/host/slots/{id}`                          | Host   | M1 F2: view / edit / delete (blocked if the slot has history) |
 | `PATCH /api/v1/host/slots/{id}/status`                            | Host   | M1 F2: active ↔ maintenance |
-| `GET /api/v1/auto-assign/areas`                                   | Driver | M2 F2: areas to choose from |
-| `POST /api/v1/auto-assign/preview` · `/book`                      | Driver | M2 F2: nearest free slot / book it |
+| `GET /api/v1/auto-assign/areas`                                   | Driver | M2 F2: known places (typing suggestions) |
+| `POST /api/v1/auto-assign/preview` · `/book`                      | Driver | M2 F2: body `{location: "Dhanmondi", vehicle_type, start_at, end_at}` → nearest free slot + all free slots there / book it |
 | `GET /api/v1/availability/dashboard`                              | Driver | M1 F3: live availability |
 | `POST /api/v1/bookings` · `PUT /api/v1/bookings/{id}` · `GET /api/v1/bookings/mine` | Driver | M2 F3: booking with conflict check |
 
