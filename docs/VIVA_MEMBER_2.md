@@ -13,6 +13,26 @@
 
 ---
 
+## Everything I have done so far (summary)
+
+| # | Work | Files | Status |
+|---|---|---|---|
+| 1 | Moved my branch onto the team's shared layout (member modules, direct MySQL, cookie login) by fast-forwarding to `migration/backend-structure` | — | Done |
+| 2 | **Module 1 F2: Parking Slot Administration** (host API + host panel page) | `member_2.py`, `host-slots.html/.css/.js` | Done, tested |
+| 3 | **Module 2 F2: Auto-Assignment of Nearest Slot** (driver API + page) | `member_2.py`, `auto-assign.html/.css/.js` | Done, tested |
+| 4 | Database: added `road_no`, `building_name` to `slots` safely at startup | `ensure_member_2_schema()` | Done |
+| 5 | Unit tests (16) + end-to-end API test against real MySQL (30 checks) + browser test | `backend/tests/test_member_2.py` | All pass |
+| 6 | Wired my routes into the app, seeded a demo host account, added dashboard links | `main.py`, `seed.py`, `dashboard.js` | Done |
+| 7 | **Bug fix (shared):** `/auth/logout` crashed the server on every logout (returned a response with no status code) | `common_auth.py` | Fixed |
+| 8 | One-command local run scripts (venv, packages, `.env`, MySQL check/start, DB create, seed, start server) | `run-local.ps1`, `run-local.sh` | Done, tested |
+| 9 | Project README: setup, options, demo accounts, pages, API list, structure, team table, troubleshooting | `README.md` | Done |
+| 10 | Redesigned the **Sign in / Create account** page (see §11) | `auth.html`, `auth.css`, `auth.js` | Done, tested |
+| 11 | These viva notes | `docs/VIVA_MEMBER_2.md` | — |
+
+Commits on `humaira`: `10d9a63` (features + tests + logout fix), `9d7e3bb` (README + run scripts), `6229bc0` (sign-in page + viva notes).
+
+---
+
 ## 0. 30-second pitch (say this first)
 
 > **Feature 1 (slot admin):** A host can register, view, edit and delete parking slots. Each slot has an
@@ -355,3 +375,63 @@ Shared files I touched:
 - `dashboard.js`: links for host and driver.
 - `common_auth.py`: fixed a logout crash (it returned a response with no status code).
 - `README.md` and `run-local.ps1/.sh`: local setup.
+- `auth.html`, `auth.css`, `auth.js`: redesigned sign-in / create-account page.
+
+---
+
+## 11. Extra work: Sign in / Create account page redesign
+
+Not one of my two features, but I improved it, so be ready to explain it.
+
+**What changed** (`frontend/auth.html`, `auth.css`, `auth.js`):
+- **Two-column layout:** a dark green brand panel on the left with the three main features, and the form on the right. On phones the panel is hidden, the form fills the screen, and there is no sideways scrolling.
+- **Tabs:** a "Sign in / Create account" switch. The heading, subtitle, browser tab title and URL (`?mode=login` / `?mode=register`) all follow the tab.
+- **Only one form is visible at a time,** and switching tabs **clears the other form** (typed values, errors, shown password), so no data carries across.
+- **Register form:**
+  - full name, then email and phone side by side
+  - password with a **Show/Hide** button and a **strength bar**
+  - a new **Confirm password** field (checked in the browser and not sent to the server)
+- **Error messages:**
+  - checked in the browser before sending, and shown under the field they belong to ("Enter a valid email address", "Passwords do not match")
+  - FastAPI's 422 errors are matched to their fields too
+  - other errors (e.g. 409 "An account with this email already exists") appear in a red box at the top
+- **Small touches:** the button says "Creating account…" / "Signing in…" while waiting, keyboard focus is visible, and the labels are linked to the inputs for screen readers.
+- **Cache-busting:** `auth.css?v=3` / `auth.js?v=3`, so browsers load the new version.
+
+**Bug found while doing it:** the old CSS had `display: grid` on the forms, which overrode the HTML `hidden` attribute, so both forms showed at once. I fixed it with `.auth-page [hidden] { display: none !important; }`.
+
+**Likely questions:**
+- *Why check the form in the browser if the server checks it too?* The browser check gives instant feedback. The server check is the real security: users can bypass the browser.
+- *Why isn't "confirm password" sent to the server?* It only guards against typos. The server needs just one password, which it hashes with bcrypt.
+- *Why only drivers can register?* The requirement says host and attendant accounts are created by the host, so public sign-up creates drivers only.
+
+---
+
+## 12. Running the project (how I'll start it in the viva)
+
+```powershell
+.\run-local.ps1 -StartMySql -Seed
+```
+Then open http://127.0.0.1:8000. The script:
+1. creates `venv/` and installs packages (only when `requirements.txt` changes)
+2. creates `backend/.env` from the example if it's missing
+3. checks MySQL, and with `-StartMySql` starts XAMPP's MySQL
+4. creates the `parkinglagbe` database if needed
+5. with `-Seed`, loads demo areas, slots and the demo host
+6. starts the API with auto-reload
+
+The backend also serves the frontend, so it's one URL for both. `-SeparateFrontend` serves the frontend on :5500 instead. Mac/Linux: `./run-local.sh --seed`.
+
+**Demo logins:** host `host@parkinglagbe.com` / `Host@12345`. For a driver, sign up on the page (10+ character password).
+
+---
+
+## 13. Checklist before the viva
+
+- [ ] Internet works (if `git` says "Could not resolve host", reconnect the Wi-Fi). It's only needed for `git pull`, not for the demo.
+- [ ] Only one server on port 8000. If sign-in or register suddenly gives "Internal Server Error", an old server is probably still running: close it (Ctrl+C in its window, or `Stop-Process -Id <pid> -Force`) and start again.
+- [ ] `.\run-local.ps1 -StartMySql -Seed` starts cleanly, and http://127.0.0.1:8000/health shows `{"status":"ok"}`.
+- [ ] Create one driver account in advance so the demo is quick.
+- [ ] Run the tests once: `.\venv\Scripts\python -m pytest backend/tests -q` → 16 passed.
+- [ ] Have `member_2.py` open at `rank_candidates` (ranking) and `assign_and_book` (row locking). These are the two most-asked parts.
+- [ ] Follow the demo script in §6.

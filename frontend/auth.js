@@ -189,7 +189,9 @@
       if (!response.ok) {
         const fieldErrors = serverFieldErrors(result.detail);
         if (!showErrors(form, fieldErrors)) {
-          showAlert(typeof result.detail === "string" ? result.detail : "Please check the form and try again.");
+          showAlert(typeof result.detail === "string" ? result.detail
+            : response.status >= 500 ? "Something went wrong on the server. Please try again in a moment."
+              : "Please check the form and try again.");
         }
         return;
       }
