@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pre-Book a Slot | ParkingLagbe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="member_1.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../../index.html">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name">ParkingLagbe?</span>
+    </a>
+    <div class="account">
+      <span id="signed-in-user">Checking account…</span>
+      <button class="btn btn-ghost" id="logout-button" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <p class="eyebrow">SLOT PRE-BOOKING</p>
+      <h1>Book ahead.<br><span>Pay once, park sorted.</span></h1>
+      <p class="lead">Choose your vehicle and time, pick a free slot, and check the fee breakdown. Your
+        booking stays <strong>Pending</strong> until the pre-payment is verified, then it becomes
+        <strong>Confirmed</strong>.</p>
+      <a class="crosslink" href="vehicles.html">Manage my vehicles →</a>
+    </section>
+
+    <div class="layout">
+      <form class="panel" id="window-form" novalidate>
+        <h2>1 · Vehicle and time</h2>
+
+        <label class="field">
+          <span class="lbl">VEHICLE</span>
+          <select id="vehicle" required></select>
+        </label>
+        <p class="notice is-warn" id="no-vehicles" hidden>
+          You have no registered vehicle yet. <a href="vehicles.html">Register one first</a>.
+        </p>
+
+        <div class="row-3">
+          <label class="field">
+            <span class="lbl">DATE</span>
+            <input id="date" type="date" required>
+          </label>
+          <label class="field">
+            <span class="lbl">START</span>
+            <input id="start" type="time" required>
+          </label>
+          <label class="field">
+            <span class="lbl">END</span>
+            <input id="end" type="time" required>
+          </label>
+        </div>
+
+        <p class="form-message" id="form-message" role="alert"></p>
+        <div class="actions">
+          <button class="btn btn-primary" id="find" type="submit">Find free slots</button>
+        </div>
+      </form>
+
+      <section class="panel result" id="result" aria-live="polite">
+        <h2 id="result-title">2 · Choose a slot</h2>
+        <p class="muted" id="result-empty">Pick a vehicle and time, then press “Find free slots”.</p>
+        <div id="result-body" hidden></div>
+      </section>
+    </div>
+
+    <section class="panel" aria-live="polite">
+      <div class="panel-head">
+        <h2>My upcoming bookings</h2>
+        <span class="muted" id="mine-count"></span>
+      </div>
+      <ul class="booking-list" id="mine-list"></ul>
+      <p class="empty" id="mine-empty" hidden>No pending or confirmed bookings yet.</p>
+    </section>
+  </main>
+
+  <script src="../../core/api.js"></script>
+  <script src="shared.js"></script>
+  <script src="prebook.js"></script>
+</body>
+</html>

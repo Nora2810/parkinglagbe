@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Vehicles | ParkingLagbe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="member_1.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../../index.html">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name">ParkingLagbe?</span>
+    </a>
+    <div class="account">
+      <span id="signed-in-user">Checking account…</span>
+      <button class="btn btn-ghost" id="logout-button" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <p class="eyebrow">VEHICLE REGISTRATION</p>
+      <h1>Your vehicles.<br><span>Register once, park anywhere.</span></h1>
+      <p class="lead">Add every vehicle you drive under this account. Each plate number can belong to
+        one account only, so a duplicate is rejected. You can edit or remove a vehicle any time it has
+        no upcoming bookings.</p>
+      <a class="crosslink" href="prebook.html">Pre-book a slot →</a>
+    </section>
+
+    <div class="layout">
+      <form class="panel" id="vehicle-form" novalidate>
+        <h2 id="form-title">Add a vehicle</h2>
+
+        <label class="field">
+          <span class="lbl">PLATE NUMBER</span>
+          <input id="plate" maxlength="30" placeholder="e.g. DHAKA METRO GA 11-1234" autocomplete="off" required>
+        </label>
+
+        <div class="field">
+          <span class="lbl">VEHICLE TYPE</span>
+          <div class="seg" id="types" role="radiogroup" aria-label="Vehicle type"></div>
+        </div>
+
+        <p class="form-message" id="form-message" role="alert"></p>
+        <div class="actions">
+          <button class="btn" id="cancel-edit" type="button" hidden>Cancel</button>
+          <button class="btn btn-primary" id="save" type="submit">Register vehicle</button>
+        </div>
+      </form>
+
+      <section class="panel" aria-live="polite">
+        <div class="panel-head">
+          <h2>Registered vehicles</h2>
+          <span class="muted" id="count"></span>
+        </div>
+        <ul class="vehicle-list" id="vehicle-list"></ul>
+        <p class="empty" id="empty" hidden>No vehicles yet. Add your first one on the left.</p>
+      </section>
+    </div>
+  </main>
+
+  <script src="../../core/api.js"></script>
+  <script src="shared.js"></script>
+  <script src="vehicles.js"></script>
+</body>
+</html>

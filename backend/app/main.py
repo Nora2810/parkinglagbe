@@ -7,6 +7,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.database import init_db
+from backend.app.members.member_1 import (ensure_member_1_schema,
+                                          prebook_router as member_1_prebook_router,
+                                          rates_router as member_1_rates_router,
+                                          vehicles_router as member_1_vehicles_router)
 from backend.app.members.member_2 import (assign_router as member_2_assign_router,
                                           ensure_member_2_schema,
                                           host_router as member_2_host_router)
@@ -19,6 +23,7 @@ from contextlib import asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
     ensure_member_2_schema()
+    ensure_member_1_schema()
     yield
 
 app = FastAPI(title="ParkingLagbe API", version="0.1.0", lifespan=lifespan)
@@ -37,6 +42,9 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+app.include_router(member_1_vehicles_router)
+app.include_router(member_1_prebook_router)
+app.include_router(member_1_rates_router)
 app.include_router(member_2_host_router)
 app.include_router(member_2_assign_router)
 app.include_router(member_3_router)

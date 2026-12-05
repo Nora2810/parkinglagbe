@@ -112,6 +112,8 @@ After you sign in, the home page shows the links for your role.
 | ------------------------------------------------- | ------ | ----------------------------------------- |
 | `/` (`index.html`)                                | All    | Home, links per role                      |
 | `/auth.html`                                      | All    | Sign in / sign up                         |
+| `/members/member_1/vehicles.html`                 | Driver | M1 F1: Vehicle registration              |
+| `/members/member_1/prebook.html`                  | Driver | M2 F1: Slot pre-booking and pre-payment  |
 | `/members/member_2/host-slots.html`               | Host   | M1 F2: Parking slot administration       |
 | `/members/member_2/auto-assign.html`              | Driver | M2 F2: Auto-assign the nearest slot      |
 | `/members/member_3/availability.html`             | Driver | M1 F3: Live availability, plus booking   |
@@ -122,11 +124,16 @@ After you sign in, the home page shows the links for your role.
 | Method & path                                                     | Role   | Feature |
 | ----------------------------------------------------------------- | ------ | ------- |
 | `POST /api/v1/auth/register` · `login` · `logout` · `GET me`      | All    | Login and registration |
+| `GET/POST /api/v1/vehicles` · `PUT/DELETE /api/v1/vehicles/{id}`  | Driver | M1 F1: my vehicles / register (duplicate plates rejected) / edit / remove |
+| `GET /api/v1/prebook/slots`                                       | Driver | M2 F1: free slots for a vehicle + time window, with the fee quote |
+| `POST /api/v1/prebook` · `POST /api/v1/prebook/{id}/pay`          | Driver | M2 F1: reserve (status Pending) / pre-pay (status Confirmed) |
+| `GET /api/v1/prebook/mine`                                        | Driver | M2 F1: my pending and confirmed bookings |
+| `GET/PUT /api/v1/host/rates`                                      | Host   | Hourly rate per vehicle type + slot type (used by the fee calculation) |
 | `GET/POST /api/v1/host/slots`                                     | Host   | M1 F2: list (filters `q, area_id, floor, type, status`) / create |
 | `GET/PUT/DELETE /api/v1/host/slots/{id}`                          | Host   | M1 F2: view / edit / delete (blocked if the slot has history) |
 | `PATCH /api/v1/host/slots/{id}/status`                            | Host   | M1 F2: active ↔ maintenance |
-| `GET /api/v1/auto-assign/areas`                                   | Driver | M2 F2: known places (typing suggestions) |
-| `POST /api/v1/auto-assign/preview` · `/book`                      | Driver | M2 F2: body `{location: "Dhanmondi", vehicle_type, start_at, end_at}` → nearest free slot + all free slots there / book it |
+| `GET /api/v1/auto-assign/areas`                                   | Driver | M2 F2: areas to choose from |
+| `POST /api/v1/auto-assign/preview` · `/book`                      | Driver | M2 F2: nearest free slot / book it |
 | `GET /api/v1/availability/dashboard`                              | Driver | M1 F3: live availability |
 | `POST /api/v1/bookings` · `PUT /api/v1/bookings/{id}` · `GET /api/v1/bookings/mine` | Driver | M2 F3: booking with conflict check |
 
@@ -144,6 +151,7 @@ backend/
     security.py           password hashing
     members/
       common_auth.py      register / login / logout / current user, role checks
+      member_1.py         Nora: M1 F1 vehicle registration, M2 F1 slot pre-booking, host rates
       member_2.py         Humaira: M1 F2 slot admin, M2 F2 auto-assignment
       member_3.py         Abrar: M1 F3 availability, M2 F3 booking conflicts
   tests/                  pytest unit tests
