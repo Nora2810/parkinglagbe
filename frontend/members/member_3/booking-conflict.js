@@ -25,6 +25,15 @@
     hour: "numeric", minute: "2-digit",
   });
   const timeRange = (start, end) => `${timeText(start)} – ${timeText(end)}`;
+  const shortTimeRange = (start, end) => `${dateOf(start).toLocaleTimeString(undefined, { hour: "numeric" })}–${dateOf(end).toLocaleTimeString(undefined, { hour: "numeric" })}`;
+  const barLabel = (prefix, startAt, endAt, barWidth) => {
+    const full = `${prefix} ${timeRange(startAt, endAt)}`;
+    const compact = `${prefix} ${shortTimeRange(startAt, endAt)}`;
+    const fits = (label) => barWidth >= label.length * 5.2 + 14;
+    if (fits(full)) return full;
+    if (fits(compact)) return compact;
+    return fits(prefix) ? prefix : "";
+  };
 
   if (!data) {
     document.querySelector(".conflict-layout").innerHTML = '<div class="conflict-empty">There is no active booking conflict. <a href="availability.html">Return to availability</a>.</div>';
@@ -90,15 +99,23 @@
   const overlapStart = conflict ? new Date(Math.max(start.getTime(), dateOf(conflict.start_at).getTime())) : null;
   const overlapEnd = conflict ? new Date(Math.min(end.getTime(), dateOf(conflict.end_at).getTime())) : null;
   const renderTimeline = (bookings) => {
-    const bars = bookings.map((booking) => `<div class="timeline-booking" style="left:${position(booking.start_at)}px;width:${width(booking.start_at, booking.end_at)}px">Booked ${esc(timeRange(booking.start_at, booking.end_at))}</div>`);
+    const bars = bookings.map((booking) => {
+      const barWidth = width(booking.start_at, booking.end_at);
+      const title = `Booked ${timeRange(booking.start_at, booking.end_at)}`;
+      return `<div class="timeline-booking" title="${esc(title)}" aria-label="${esc(title)}" style="left:${position(booking.start_at)}px;width:${barWidth}px">${esc(barLabel("Booked", booking.start_at, booking.end_at, barWidth))}</div>`;
+    });
     if (conflict && !bookings.some((booking) => dateOf(booking.start_at).getTime() === dateOf(conflict.start_at).getTime()
       && dateOf(booking.end_at).getTime() === dateOf(conflict.end_at).getTime())) {
-      bars.push(`<div class="timeline-booking" style="left:${position(conflict.start_at)}px;width:${width(conflict.start_at, conflict.end_at)}px">Booked ${esc(timeRange(conflict.start_at, conflict.end_at))}</div>`);
+      const barWidth = width(conflict.start_at, conflict.end_at);
+      const title = `Booked ${timeRange(conflict.start_at, conflict.end_at)}`;
+      bars.push(`<div class="timeline-booking" title="${esc(title)}" aria-label="${esc(title)}" style="left:${position(conflict.start_at)}px;width:${barWidth}px">${esc(barLabel("Booked", conflict.start_at, conflict.end_at, barWidth))}</div>`);
     }
     if (conflict && overlapEnd > overlapStart) {
       bars.push(`<div class="timeline-overlap" style="left:${position(overlapStart)}px;width:${width(overlapStart, overlapEnd)}px"></div>`);
     }
-    bars.push(`<div class="timeline-request" style="left:${position(data.startAt)}px;width:${width(data.startAt, data.endAt)}px">Your request ${esc(timeRange(data.startAt, data.endAt))}</div>`);
+    const requestWidth = width(data.startAt, data.endAt);
+    const requestTitle = `Your request ${timeRange(data.startAt, data.endAt)}`;
+    bars.push(`<div class="timeline-request" title="${esc(requestTitle)}" aria-label="${esc(requestTitle)}" style="left:${position(data.startAt)}px;width:${requestWidth}px">${esc(barLabel("Your request", data.startAt, data.endAt, requestWidth))}</div>`);
     track.innerHTML = bars.join("");
   };
   renderTimeline([]);

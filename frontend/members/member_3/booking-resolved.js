@@ -18,6 +18,15 @@
     hour: "numeric", minute: "2-digit",
   });
   const range = (from, to) => `${timeText(from)} – ${timeText(to)}`;
+  const shortRange = (from, to) => `${dateOf(from).toLocaleTimeString(undefined, { hour: "numeric" })}–${dateOf(to).toLocaleTimeString(undefined, { hour: "numeric" })}`;
+  const barLabel = (prefix, from, to, barWidth) => {
+    const full = `${prefix} ${range(from, to)}`;
+    const compact = `${prefix} ${shortRange(from, to)}`;
+    const fits = (label) => barWidth >= label.length * 5.2 + 14;
+    if (fits(full)) return full;
+    if (fits(compact)) return compact;
+    return fits(prefix) ? prefix : "";
+  };
 
   if (!data) {
     el("resolved-layout").innerHTML = '<div class="resolved-empty">No recent booking details were found. <a href="availability.html">Return to live availability</a> and book a slot to see its details.</div>';
@@ -67,8 +76,14 @@
   el("timeline-labels").innerHTML = labels.join("");
 
   const renderTimeline = (bookings) => {
-    const bars = bookings.map((booking) => `<div class="timeline-booking" style="left:${position(booking.start_at)}px;width:${width(booking.start_at, booking.end_at)}px">Booked ${range(booking.start_at, booking.end_at)}</div>`);
-    bars.push(`<div class="timeline-request" style="left:${position(data.startAt)}px;width:${width(data.startAt, data.endAt)}px">Your booking ${range(data.startAt, data.endAt)}</div>`);
+    const bars = bookings.map((booking) => {
+      const barWidth = width(booking.start_at, booking.end_at);
+      const title = `Booked ${range(booking.start_at, booking.end_at)}`;
+      return `<div class="timeline-booking" title="${title}" aria-label="${title}" style="left:${position(booking.start_at)}px;width:${barWidth}px">${barLabel("Booked", booking.start_at, booking.end_at, barWidth)}</div>`;
+    });
+    const requestWidth = width(data.startAt, data.endAt);
+    const requestTitle = `Your booking ${range(data.startAt, data.endAt)}`;
+    bars.push(`<div class="timeline-request" title="${requestTitle}" aria-label="${requestTitle}" style="left:${position(data.startAt)}px;width:${requestWidth}px">${barLabel("Your booking", data.startAt, data.endAt, requestWidth)}</div>`);
     el("timeline-track").innerHTML = bars.join("");
   };
   renderTimeline([]);
