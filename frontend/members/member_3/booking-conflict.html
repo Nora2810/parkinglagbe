@@ -48,10 +48,20 @@
         <section class="timeline-card" aria-labelledby="timeline-title">
           <div class="timeline-heading">
             <h2 id="timeline-title">Slot availability</h2>
-            <p id="overlap-label"></p>
+            <div class="timeline-tools">
+              <p id="overlap-label"></p>
+              <div class="timeline-pan-controls" role="group" aria-label="Move timeline">
+                <button type="button" id="timeline-pan-left" aria-label="Show earlier times">←</button>
+                <button type="button" id="timeline-pan-right" aria-label="Show later times">→</button>
+              </div>
+            </div>
           </div>
-          <div class="timeline-labels" aria-hidden="true"><span>12 PM</span><span>2 PM</span><span>4 PM</span><span>6 PM</span><span>8 PM</span></div>
-          <div class="timeline-track" id="timeline-track" aria-label="Requested time compared with the existing booking"></div>
+          <div class="timeline-scroll" id="timeline-scroll" tabindex="0" aria-label="Booking timeline. Use the left and right arrow buttons or horizontal scrolling to see other times.">
+            <div class="timeline-canvas" id="timeline-canvas">
+              <div class="timeline-labels" id="timeline-labels" aria-hidden="true"></div>
+              <div class="timeline-track" id="timeline-track" aria-label="Requested time compared with the existing booking"></div>
+            </div>
+          </div>
         </section>
 
         <section class="fee-card">
