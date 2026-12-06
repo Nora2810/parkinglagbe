@@ -9,6 +9,11 @@ from backend.app.security import hash_password
 DEMO_AREAS = (
     ("Dhanmondi", "Shubastu, House 12", 23.7461, 90.3742),
     ("Gulshan", "Orchid Plaza", 23.7925, 90.4078),
+    # Areas around Dhanmondi (within ~3 km) so the "nearby" part of
+    # auto-assign (Member 2, Module 2 F2) has something to show.
+    ("Kalabagan", "Lake Circus Road", 23.7495, 90.3835),
+    ("Lalmatia", "Block D", 23.7560, 90.3685),
+    ("Mohammadpur", "Asad Avenue", 23.7640, 90.3590),
 )
 
 DEMO_SLOTS = (
@@ -18,6 +23,12 @@ DEMO_SLOTS = (
     ("D-103", "Dhanmondi", "B1", "Handicap", "active", "06", "Shubastu, House 12"),
     ("G-201", "Gulshan", "1", "Car", "active", "11", "Orchid Plaza"),
     ("G-202", "Gulshan", "1", "Car", "maintenance", "11", "Orchid Plaza"),
+    ("K-101", "Kalabagan", "G", "Car", "active", "1", "House 8"),
+    ("K-102", "Kalabagan", "G", "Bike", "active", "1", "House 8"),
+    ("L-101", "Lalmatia", "1", "Car", "active", "5", "House 22"),
+    ("L-102", "Lalmatia", "1", "Electric", "active", "5", "House 22"),
+    ("M-101", "Mohammadpur", "G", "Car", "active", "3", "House 14"),
+    ("M-102", "Mohammadpur", "2", "Car", "active", "3", "House 14"),
 )
 
 # DEV ONLY: registration creates drivers only, so the demo host is seeded here.

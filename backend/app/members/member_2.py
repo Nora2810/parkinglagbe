@@ -59,6 +59,61 @@ FLOOR_RE = re.compile(r"^[A-Za-z0-9-]{1,10}$")
 DUPLICATE_KEY = 1062
 NEARBY_KM = 3.0  # "around" the typed place: fallback slots must be this close
 
+# Built-in list of Dhaka areas with the approximate centre point of each
+# (latitude, longitude), read off a map. When a host types one of these as a
+# slot's area, the area gets these coordinates automatically, so distances can
+# be calculated without the host entering any numbers. Areas not in the list
+# are still saved; they just have no coordinates until the map pin arrives.
+DHAKA_PLACES: dict[str, tuple[float, float]] = {
+    "Agargaon": (23.7780, 90.3780),
+    "Azimpur": (23.7270, 90.3860),
+    "Badda": (23.7800, 90.4260),
+    "Banani": (23.7937, 90.4043),
+    "Banglamotor": (23.7460, 90.3940),
+    "Baridhara": (23.8000, 90.4210),
+    "Bashabo": (23.7400, 90.4300),
+    "Bashundhara": (23.8190, 90.4520),
+    "Dhanmondi": (23.7461, 90.3742),
+    "Elephant Road": (23.7390, 90.3880),
+    "Farmgate": (23.7577, 90.3897),
+    "Gabtoli": (23.7830, 90.3440),
+    "Gulshan": (23.7925, 90.4078),
+    "Gulshan 1": (23.7806, 90.4163),
+    "Gulshan 2": (23.7949, 90.4143),
+    "Hazaribagh": (23.7350, 90.3700),
+    "Jatrabari": (23.7100, 90.4350),
+    "Kalabagan": (23.7495, 90.3835),
+    "Karwan Bazar": (23.7507, 90.3933),
+    "Khilgaon": (23.7510, 90.4290),
+    "Khilkhet": (23.8290, 90.4220),
+    "Lalmatia": (23.7560, 90.3685),
+    "Malibagh": (23.7480, 90.4180),
+    "Mirpur": (23.8223, 90.3654),
+    "Mirpur 10": (23.8069, 90.3687),
+    "Moghbazar": (23.7490, 90.4060),
+    "Mohakhali": (23.7780, 90.4000),
+    "Mohammadpur": (23.7640, 90.3590),
+    "Motijheel": (23.7330, 90.4172),
+    "New Market": (23.7333, 90.3850),
+    "Old Dhaka": (23.7100, 90.4070),
+    "Paltan": (23.7365, 90.4130),
+    "Panthapath": (23.7516, 90.3870),
+    "Rampura": (23.7610, 90.4210),
+    "Shahbagh": (23.7389, 90.3958),
+    "Shantinagar": (23.7390, 90.4150),
+    "Shyamoli": (23.7740, 90.3650),
+    "Tejgaon": (23.7639, 90.3925),
+    "Uttara": (23.8759, 90.3795),
+    "Wari": (23.7180, 90.4190),
+}
+# Other spellings people commonly type -> the name used in DHAKA_PLACES.
+DHAKA_ALIASES: dict[str, str] = {
+    "dhanmondi 27": "Dhanmondi", "kawran bazar": "Karwan Bazar", "kawran bazaar": "Karwan Bazar",
+    "karwan bazaar": "Karwan Bazar", "mohammedpur": "Mohammadpur", "mogbazar": "Moghbazar",
+    "maghbazar": "Moghbazar", "puran dhaka": "Old Dhaka", "sadarghat": "Old Dhaka",
+    "bashundhara r a": "Bashundhara", "motijhil": "Motijheel", "shahbag": "Shahbagh",
+}
+
 
 # ---------------------------------------------------------------------------
 # Schema additions (idempotent; slots gets the address fields from the design)
@@ -79,6 +134,13 @@ def ensure_member_2_schema() -> None:
             cursor.execute("ALTER TABLE slots ADD COLUMN road_no VARCHAR(30) NULL")
         if "building_name" not in existing:
             cursor.execute("ALTER TABLE slots ADD COLUMN building_name VARCHAR(120) NULL")
+        # Areas saved without coordinates get them from the Dhaka list if known.
+        cursor.execute("SELECT id, name FROM parking_areas WHERE latitude IS NULL OR longitude IS NULL")
+        for area_id, name in cursor.fetchall():
+            place = known_place(str(name))
+            if place:
+                cursor.execute("UPDATE parking_areas SET latitude = %s, longitude = %s WHERE id = %s",
+                               (place[1], place[2], area_id))
         db.commit()
     finally:
         cursor.close()
@@ -147,6 +209,32 @@ def floor_level(floor: str) -> int:
 def normalize_place(text: str) -> str:
     """Lower-case and collapse whitespace/punctuation: ' Dhanmondi,  Road 27 ' -> 'dhanmondi road 27'."""
     return " ".join(re.sub(r"[^\w]+", " ", (text or "").lower()).split())
+
+
+def known_place(name: str) -> tuple[str, float, float] | None:
+    """Look a typed area up in the built-in Dhaka list.
+
+    Returns (list name, latitude, longitude) or None. Tries, in order:
+    the exact name ("banani" -> Banani), a known other spelling
+    ("kawran bazar" -> Karwan Bazar), then the longest list name that appears
+    as whole words in the text ("Banani Road 11" -> Banani,
+    "Gulshan 2 Circle" -> Gulshan 2).
+    """
+    text = normalize_place(name)
+    if not text:
+        return None
+    by_key = {normalize_place(k): k for k in DHAKA_PLACES}
+    by_key.update({normalize_place(a): k for a, k in DHAKA_ALIASES.items()})
+    if text in by_key:
+        key = by_key[text]
+    else:
+        padded = f" {text} "
+        hits = [k for k in by_key if f" {k} " in padded]
+        if not hits:
+            return None
+        key = by_key[max(hits, key=len)]
+    lat, lng = DHAKA_PLACES[key]
+    return key, lat, lng
 
 
 def match_areas(query: str, areas: list[dict]) -> list[dict]:
@@ -267,9 +355,21 @@ class SlotSummary(BaseModel):
 class AreaOption(BaseModel):
     id: int
     name: str
+    latitude: float | None = None
+    longitude: float | None = None
+
+
+class PlaceLookup(BaseModel):
+    """Where an area typed by the host is on the map (for the slot preview)."""
+    area: str
+    name: str | None            # area name as it will be saved / matched
+    latitude: float | None
+    longitude: float | None
+    source: str                 # "saved" (existing area), "dhaka_list" or "unknown"
 
 
 class SlotOptions(BaseModel):
+    known_places: list[str] = []
     areas: list[AreaOption]
     floors: list[str]
     types: list[SlotType]
@@ -328,14 +428,25 @@ def _load_out(cursor, slot_id: int) -> SlotOut:
 
 
 def _get_or_create_area(cursor, name: str) -> dict:
-    cursor.execute("SELECT id, name FROM parking_areas WHERE LOWER(name) = LOWER(%s)", (name,))
+    """Reuse an area with the same name (any case) or create it.
+
+    Coordinates come from the built-in Dhaka list when the name is known, so
+    a new area like "Banani" can be used for distance straight away.
+    """
+    cursor.execute("""SELECT id, name, latitude, longitude FROM parking_areas
+                      WHERE LOWER(name) = LOWER(%s)""", (name,))
     area = cursor.fetchone()
+    place = known_place(name)
     if area is None:
-        cursor.execute(
-            "INSERT INTO parking_areas (name, is_active, created_at) VALUES (%s, TRUE, %s)",
-            (name, utcnow()),
-        )
-        area = {"id": cursor.lastrowid, "name": name}
+        lat, lng = (place[1], place[2]) if place else (None, None)
+        cursor.execute("""
+            INSERT INTO parking_areas (name, latitude, longitude, is_active, created_at)
+            VALUES (%s, %s, %s, TRUE, %s)
+        """, (name, lat, lng, utcnow()))
+        area = {"id": cursor.lastrowid, "name": name, "latitude": lat, "longitude": lng}
+    elif (area["latitude"] is None or area["longitude"] is None) and place:
+        cursor.execute("UPDATE parking_areas SET latitude = %s, longitude = %s WHERE id = %s",
+                       (place[1], place[2], area["id"]))
     return area
 
 
@@ -378,8 +489,8 @@ def list_slots(
         by_status = {row["status"]: int(row["n"]) for row in cursor.fetchall()}
         cursor.execute("SELECT DISTINCT floor FROM slots")
         floors = [row["floor"] for row in cursor.fetchall()]
-        cursor.execute("SELECT id, name FROM parking_areas ORDER BY name")
-        areas = [AreaOption(id=row["id"], name=row["name"]) for row in cursor.fetchall()]
+        cursor.execute("SELECT id, name, latitude, longitude FROM parking_areas ORDER BY name")
+        areas = [AreaOption(**row) for row in cursor.fetchall()]
     finally:
         cursor.close()
         db.close()
@@ -389,9 +500,34 @@ def list_slots(
     return SlotListResponse(
         summary=SlotSummary(total=total, active=total - maintenance, maintenance=maintenance),
         items=[_to_out(row, upcoming.get(int(row["id"]), 0)) for row in rows],
-        options=SlotOptions(areas=areas, floors=sorted(floors, key=_floor_sort_key),
+        options=SlotOptions(known_places=sorted(DHAKA_PLACES), areas=areas, floors=sorted(floors, key=_floor_sort_key),
                             types=list(SlotType)),
     )
+
+
+# Declared before "/{slot_id}" so "place-lookup" is not read as a slot id.
+@host_router.get("/place-lookup", response_model=PlaceLookup)
+def place_lookup(host: CurrentHost, area: str = Query(..., min_length=1, max_length=120)):
+    """Coordinates the area would get: saved area first, then the Dhaka list."""
+    typed = " ".join(area.split())
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT name, latitude, longitude FROM parking_areas
+                          WHERE LOWER(name) = LOWER(%s)""", (typed,))
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+        db.close()
+    if row and row["latitude"] is not None and row["longitude"] is not None:
+        return PlaceLookup(area=typed, name=row["name"], latitude=row["latitude"],
+                           longitude=row["longitude"], source="saved")
+    place = known_place(typed)
+    if place:
+        return PlaceLookup(area=typed, name=row["name"] if row else typed,
+                           latitude=place[1], longitude=place[2], source="dhaka_list")
+    return PlaceLookup(area=typed, name=row["name"] if row else typed,
+                       latitude=None, longitude=None, source="unknown")
 
 
 @host_router.get("/{slot_id}", response_model=SlotOut, response_model_by_alias=True)

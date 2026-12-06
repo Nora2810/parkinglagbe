@@ -11,7 +11,9 @@ from backend.app.members.member_2 import (
     SlotIn,
     address_label,
     floor_level,
+    DHAKA_PLACES,
     haversine_km,
+    known_place,
     match_areas,
     within_reach,
     next_slot_code,
@@ -175,3 +177,32 @@ def test_only_slots_around_the_location_are_kept():
     candidates.append(slot(4, "D-101", 1, "B2", DHANMONDI))
     kept = within_reach(rank_candidates(candidates, preferred_area_ids={1}, origin=DHANMONDI), radius_km=3)
     assert [s["code"] for s in kept] == ["D-101", "K-101"]
+
+
+# ---- Built-in Dhaka area coordinates ---------------------------------------
+
+@pytest.mark.parametrize("typed, expected", [
+    ("Banani", "Banani"),
+    ("  banani ", "Banani"),             # case and spaces ignored
+    ("Banani Road 11", "Banani"),        # area name inside a longer text
+    ("Gulshan 2 Circle", "Gulshan 2"),   # longest matching name wins
+    ("gulshan", "Gulshan"),
+    ("kawran bazar", "Karwan Bazar"),    # other spelling
+    ("Mirpur 10", "Mirpur 10"),
+    ("Uttara Sector 7", "Uttara"),
+    ("Narnia", None),
+    ("", None),
+])
+def test_known_place(typed, expected):
+    found = known_place(typed)
+    assert (found[0] if found else None) == expected
+    if found:
+        assert found[1:] == DHAKA_PLACES[expected]
+
+
+def test_dhaka_places_are_inside_dhaka():
+    for name, (lat, lng) in DHAKA_PLACES.items():
+        assert 23.6 < lat < 23.95 and 90.3 < lng < 90.5, name
+    # Banani is next to Gulshan, Uttara is far north.
+    assert haversine_km(*DHAKA_PLACES["Banani"], *DHAKA_PLACES["Gulshan"]) < 1
+    assert haversine_km(*DHAKA_PLACES["Uttara"], *DHAKA_PLACES["Dhanmondi"]) > 10

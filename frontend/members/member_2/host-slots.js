@@ -288,6 +288,35 @@
       return `${letter}-${Math.max(100, ...used) + 1}`;
     }
 
+    // Map position of the typed area: asked from the server (saved area first,
+    // then the built-in Dhaka list), a moment after the host stops typing.
+    let place = { area: "", source: "" };
+    let placeTimer = null;
+    function lookupPlace() {
+      const typed = draft.area.trim().replace(/\s+/g, " ");
+      clearTimeout(placeTimer);
+      if (!typed) { place = { area: "", source: "" }; return; }
+      if (typed.toLowerCase() === place.area.toLowerCase()) return;
+      place = { area: typed, source: "checking" };
+      placeTimer = setTimeout(async () => {
+        try {
+          const found = await api(`/place-lookup?area=${encodeURIComponent(typed)}`);
+          if (draft.area.trim().replace(/\s+/g, " ") === typed) { place = found; refreshPreview(); }
+        } catch { place = { area: typed, source: "error" }; refreshPreview(); }
+      }, 300);
+    }
+    function positionHtml() {
+      const at = (p) => `${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)}`;
+      switch (place.source) {
+        case "saved": return `${at(place)} <span class="missing">(saved)</span>`;
+        case "dhaka_list": return `${at(place)} <span class="missing">(auto: Dhaka list)</span>`;
+        case "unknown": return `<span class="missing">Not in Dhaka list — found by name only</span>`;
+        case "checking": return `<span class="missing">Checking…</span>`;
+        case "error": return `<span class="missing">Could not check</span>`;
+        default: return `<span class="missing">From the area</span>`;
+      }
+    }
+
     function refreshPreview() {
       const value = (v) => (v && v.trim() ? esc(v.trim()) : `<span class="missing">Not given yet</span>`);
       const floor = draft.floor.trim().toUpperCase();
@@ -302,6 +331,7 @@
       $("#pv-details").innerHTML = `
         <div><dt>Slot ID</dt><dd>${slot.code ? esc(slot.code) : code === "?" ? `<span class="missing">Generated from the area</span>` : `${esc(code)} <span class="missing">(on save)</span>`}</dd></div>
         <div><dt>Area</dt><dd>${value(area)}</dd></div>
+        <div><dt>Map position</dt><dd>${positionHtml()}</dd></div>
         <div><dt>Floor</dt><dd>${floor ? esc(floor) : value("")}</dd></div>
         <div><dt>Road no.</dt><dd>${value(draft.road_no)}</dd></div>
         <div><dt>House / building</dt><dd>${value(draft.building_name)}</dd></div>
@@ -314,11 +344,13 @@
         ? `Heads up: this slot has ${slot.upcoming_bookings} upcoming booking(s). They are not cancelled automatically.`
         : "Maintenance mode hides this slot from booking and availability counts until you reactivate it.";
     }
+    lookupPlace();
     refreshPreview();
 
-    // Suggest existing areas (not required – hosts can type a new one).
+    // Suggest existing areas and known Dhaka areas (hosts can still type a new one).
     api().then((d) => {
-      $("#area-list").innerHTML = d.options.areas.map((a) => `<option value="${esc(a.name)}">`).join("");
+      const names = [...new Set([...d.options.areas.map((a) => a.name), ...(d.options.known_places || [])])].sort();
+      $("#area-list").innerHTML = names.map((n) => `<option value="${esc(n)}">`).join("");
       known = { areas: d.options.areas.map((a) => a.name), codes: d.items.map((x) => x.code) };
       refreshPreview();
     }).catch(() => {});
@@ -326,6 +358,7 @@
     form.addEventListener("input", (e) => {
       if (e.target.name in draft) {
         draft[e.target.name] = e.target.value;
+        if (e.target.name === "area") lookupPlace();
         e.target.classList.remove("is-invalid");
         const msg = view.querySelector(`[data-err="${e.target.name}"]`);
         if (msg) msg.textContent = "";
