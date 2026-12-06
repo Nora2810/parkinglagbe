@@ -1,4 +1,6 @@
-"""Add sample parking areas and slots using direct MySQL queries."""
+"""Seed local demo parking data and accounts using direct MySQL queries."""
+
+from datetime import datetime, time, timedelta, timezone
 
 from backend.app.database import get_db, init_db, utcnow
 from backend.app.members.member_1 import ensure_member_1_schema
@@ -34,6 +36,33 @@ DEMO_SLOTS = (
 # DEV ONLY: registration creates drivers only, so the demo host is seeded here.
 DEMO_HOST = ("Host Admin", "host@parkinglagbe.com", "01700000001", "Host@12345")
 
+# Local-only driver accounts and bookings for Member 3's conflict/time flow.
+DHAKA = timezone(timedelta(hours=6), name="Asia/Dhaka")
+DEMO_DRIVER = ("Member 3 Demo Driver", "demo.member3@example.com", "01700000002", "DemoDriver!2026")
+DEMO_BOOKING_OWNER = ("Member 3 Demo Booking Owner", "demo.booking.owner@example.com",
+                      "01700000003", "DemoOwner!2026")
+DEMO_BOOKINGS = (("M3DEMO-01", 10, 11), ("M3DEMO-02", 14, 15))
+
+
+def _upsert_demo_driver(cursor, user: tuple[str, str, str, str], now) -> int:
+    name, email, phone, password = user
+    cursor.execute("""
+        INSERT INTO users
+            (full_name, email, phone, password_hash, account_role, is_active, created_at)
+        VALUES (%s, %s, %s, %s, 'driver', TRUE, %s)
+        ON DUPLICATE KEY UPDATE
+            full_name = VALUES(full_name), phone = VALUES(phone),
+            password_hash = VALUES(password_hash), account_role = 'driver',
+            is_active = TRUE
+    """, (name, email, phone, hash_password(password), now))
+    cursor.execute("SELECT id FROM users WHERE email = %s", (email,))
+    return int(cursor.fetchone()["id"])
+
+
+def _demo_utc_datetime(day, hour: int) -> datetime:
+    local_value = datetime.combine(day, time(hour=hour), tzinfo=DHAKA)
+    return local_value.astimezone(timezone.utc).replace(tzinfo=None)
+
 
 def seed() -> None:
     init_db()
@@ -67,8 +96,34 @@ def seed() -> None:
             VALUES (%s, %s, %s, %s, 'host', %s)
         """, (name, email, phone, hash_password(password), now))
 
+        _upsert_demo_driver(cursor, DEMO_DRIVER, now)
+        owner_id = _upsert_demo_driver(cursor, DEMO_BOOKING_OWNER, now)
+        cursor.execute("SELECT id, status FROM slots WHERE code = %s", ("D-101",))
+        demo_slot = cursor.fetchone()
+        if demo_slot is None or demo_slot["status"] != "active":
+            raise RuntimeError("Demo slot D-101 is missing or inactive.")
+
+        # Replace only these reserved demo bookings when seed.py is run again.
+        cursor.execute("DELETE FROM bookings WHERE vehicle_plate IN (%s, %s)",
+                       (DEMO_BOOKINGS[0][0], DEMO_BOOKINGS[1][0]))
+        tomorrow = datetime.now(DHAKA).date() + timedelta(days=1)
+        for plate, start_hour, end_hour in DEMO_BOOKINGS:
+            start_at = _demo_utc_datetime(tomorrow, start_hour)
+            end_at = _demo_utc_datetime(tomorrow, end_hour)
+            cursor.execute("""
+                INSERT INTO bookings
+                    (slot_id, vehicle_plate, start_at, end_at, status, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, 'pending', %s, %s)
+            """, (demo_slot["id"], plate, start_at, end_at, now, now))
+            cursor.execute("""
+                INSERT INTO booking_owners (booking_id, user_id) VALUES (%s, %s)
+            """, (cursor.lastrowid, owner_id))
+
         db.commit()
-        print("Seed complete.")
+        print("Seed complete. Member 3 demo data is ready.")
+        print(f"Demo driver: {DEMO_DRIVER[1]} / {DEMO_DRIVER[3]}")
+        print(f"Slot D-101: tomorrow ({tomorrow}, Dhaka time) has demo bookings 10-11 AM and 2-3 PM.")
+        print("Try a conflict at 10:30-11:30 AM or a free booking at 12-1 PM.")
     except Exception:
         db.rollback()
         raise

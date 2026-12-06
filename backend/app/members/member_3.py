@@ -9,7 +9,7 @@ from enum import Enum
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.app.database import (assign_booking_owner, get_db, list_user_bookings,
+from backend.app.database import (assign_booking_owner, get_db, list_slot_bookings_in_window, list_user_bookings,
                                   user_owns_booking, utcnow)
 from backend.app.members.common_auth import CurrentDriver
 
@@ -332,6 +332,32 @@ def my_bookings(user: CurrentDriver) -> dict:
     try:
         return {"bookings": list_user_bookings(db, user["id"])}
     finally:
+        db.close()
+
+
+@router.get("/slots/{slot_id}/timeline", tags=["availability"])
+def slot_timeline(slot_id: int, user: CurrentDriver, start_at: datetime,
+                  end_at: datetime, exclude_booking_id: int | None = None) -> dict:
+    """Return other bookings overlapping the requested visible timeline."""
+    start_at = normalize_datetime(start_at)
+    end_at = normalize_datetime(end_at)
+    if end_at <= start_at:
+        raise HTTPException(status_code=422, detail="Timeline end must follow its start.")
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        cursor.execute("SELECT 1 FROM slots WHERE id=%s", (slot_id,))
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Parking slot not found.")
+        bookings = list_slot_bookings_in_window(
+            db, slot_id, start_at, end_at, exclude_booking_id)
+        return {"bookings": [{
+            "id": row["id"],
+            "start_at": row["start_at"].replace(tzinfo=timezone.utc).isoformat(),
+            "end_at": row["end_at"].replace(tzinfo=timezone.utc).isoformat(),
+        } for row in bookings]}
+    finally:
+        cursor.close()
         db.close()
 
 
