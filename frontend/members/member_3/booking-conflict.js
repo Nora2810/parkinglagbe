@@ -12,6 +12,7 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[c]);
   const dateOf = (value) => {
+    if (value instanceof Date) return value;
     const text = String(value ?? "");
     // Older API responses may contain MySQL DATETIME values without a zone;
     // those values are UTC, just like the booking request timestamps.
@@ -24,6 +25,15 @@
     hour: "numeric", minute: "2-digit",
   });
   const timeRange = (start, end) => `${timeText(start)} – ${timeText(end)}`;
+  const shortTimeRange = (start, end) => `${dateOf(start).toLocaleTimeString(undefined, { hour: "numeric" })}–${dateOf(end).toLocaleTimeString(undefined, { hour: "numeric" })}`;
+  const barLabel = (prefix, startAt, endAt, barWidth) => {
+    const full = `${prefix} ${timeRange(startAt, endAt)}`;
+    const compact = `${prefix} ${shortTimeRange(startAt, endAt)}`;
+    const fits = (label) => barWidth >= label.length * 5.2 + 14;
+    if (fits(full)) return full;
+    if (fits(compact)) return compact;
+    return fits(prefix) ? prefix : "";
+  };
 
   if (!data) {
     document.querySelector(".conflict-layout").innerHTML = '<div class="conflict-empty">There is no active booking conflict. <a href="availability.html">Return to availability</a>.</div>';
@@ -58,6 +68,8 @@
   axisStart.setHours(0, 0, 0, 0);
   const axisEnd = new Date(latest);
   axisEnd.setHours(24, 0, 0, 0);
+  axisStart.setDate(axisStart.getDate() - 1);
+  axisEnd.setDate(axisEnd.getDate() + 1);
   const axisDuration = axisEnd.getTime() - axisStart.getTime();
   const pixelsPerHour = 100;
   const canvasWidth = Math.max(740, Math.ceil(axisDuration / hourMs) * pixelsPerHour);
@@ -84,10 +96,29 @@
   el("timeline-labels").innerHTML = labels.join("");
 
   const track = el("timeline-track");
-  track.innerHTML = `
-    ${conflict ? `<div class="timeline-booking" style="left:${position(conflict.start_at)}px;width:${width(conflict.start_at, conflict.end_at)}px">Booked ${esc(timeRange(conflict.start_at, conflict.end_at))}</div>
-    <div class="timeline-overlap" style="left:${position(new Date(Math.max(start.getTime(), dateOf(conflict.start_at).getTime())))}px;width:${width(new Date(Math.max(start.getTime(), dateOf(conflict.start_at).getTime())), new Date(Math.min(end.getTime(), dateOf(conflict.end_at).getTime())))}px"></div>` : ""}
-    <div class="timeline-request" style="left:${position(data.startAt)}px;width:${width(data.startAt, data.endAt)}px">Your request ${esc(timeRange(data.startAt, data.endAt))}</div>`;
+  const overlapStart = conflict ? new Date(Math.max(start.getTime(), dateOf(conflict.start_at).getTime())) : null;
+  const overlapEnd = conflict ? new Date(Math.min(end.getTime(), dateOf(conflict.end_at).getTime())) : null;
+  const renderTimeline = (bookings) => {
+    const bars = bookings.map((booking) => {
+      const barWidth = width(booking.start_at, booking.end_at);
+      const title = `Booked ${timeRange(booking.start_at, booking.end_at)}`;
+      return `<div class="timeline-booking" title="${esc(title)}" aria-label="${esc(title)}" style="left:${position(booking.start_at)}px;width:${barWidth}px">${esc(barLabel("Booked", booking.start_at, booking.end_at, barWidth))}</div>`;
+    });
+    if (conflict && !bookings.some((booking) => dateOf(booking.start_at).getTime() === dateOf(conflict.start_at).getTime()
+      && dateOf(booking.end_at).getTime() === dateOf(conflict.end_at).getTime())) {
+      const barWidth = width(conflict.start_at, conflict.end_at);
+      const title = `Booked ${timeRange(conflict.start_at, conflict.end_at)}`;
+      bars.push(`<div class="timeline-booking" title="${esc(title)}" aria-label="${esc(title)}" style="left:${position(conflict.start_at)}px;width:${barWidth}px">${esc(barLabel("Booked", conflict.start_at, conflict.end_at, barWidth))}</div>`);
+    }
+    if (conflict && overlapEnd > overlapStart) {
+      bars.push(`<div class="timeline-overlap" style="left:${position(overlapStart)}px;width:${width(overlapStart, overlapEnd)}px"></div>`);
+    }
+    const requestWidth = width(data.startAt, data.endAt);
+    const requestTitle = `Your request ${timeRange(data.startAt, data.endAt)}`;
+    bars.push(`<div class="timeline-request" title="${esc(requestTitle)}" aria-label="${esc(requestTitle)}" style="left:${position(data.startAt)}px;width:${requestWidth}px">${esc(barLabel("Your request", data.startAt, data.endAt, requestWidth))}</div>`);
+    track.innerHTML = bars.join("");
+  };
+  renderTimeline([]);
 
   const scroller = el("timeline-scroll");
   const panLeft = el("timeline-pan-left");
@@ -103,6 +134,18 @@
     const bookingCenter = (position(data.startAt) + position(data.endAt)) / 2;
     scroller.scrollLeft = Math.max(0, bookingCenter - scroller.clientWidth / 2);
     updatePanButtons();
+    if (!slot.id) return;
+    const params = new URLSearchParams({
+      start_at: new Date(axisStart.getTime() - hourMs).toISOString(),
+      end_at: new Date(axisEnd.getTime() + hourMs).toISOString(),
+    });
+    window.ParkingLagbeAPI.request(`/api/v1/slots/${encodeURIComponent(slot.id)}/timeline?${params}`)
+      .then(async (response) => {
+        if (!response.ok) return;
+        const result = await response.json();
+        renderTimeline(Array.isArray(result.bookings) ? result.bookings : []);
+      })
+      .catch((error) => console.error("Could not load nearby slot bookings:", error));
   });
   el("overlap-label").textContent = conflict
     ? `Overlap: ${timeRange(new Date(Math.max(start, dateOf(conflict.start_at))), new Date(Math.min(end, dateOf(conflict.end_at))))}`

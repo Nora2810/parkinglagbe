@@ -12,22 +12,36 @@
 .resolved-alert h2 { margin: 0 0 3px; color: #14281f; font-size: 17px; font-weight: 800; }
 .resolved-alert p { margin: 0; color: #4d5f55; font-size: 13px; }
 .resolved-layout { display: grid; grid-template-columns: minmax(0, 1.48fr) minmax(380px, 1fr); gap: 36px; align-items: stretch; }
+.resolved-left, .fee-card { min-width: 0; }
 .resolved-left { display: grid; align-content: start; gap: 14px; }
 .booking-card, .timeline-card, .fee-card { border: 1px solid #e2e2d8; border-radius: 18px; background: #fff; }
+.booking-card, .timeline-card { min-width: 0; }
 .booking-card { padding: 20px 24px 24px; }
 .booking-card h2, .timeline-heading h2 { margin: 0; color: #14281f; font-size: 20px; font-weight: 800; }
 .booking-details { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 34px; margin: 16px 0 0; }
 .booking-details > div { min-width: 0; }
 .booking-details dt, .field-label { margin: 0 0 7px; color: #4d5f55; font: 500 9px "JetBrains Mono", monospace; letter-spacing: .3px; text-transform: uppercase; }
-.booking-details dd { overflow: hidden; margin: 0; padding: 10px 11px; border: 1px solid #e2e2d8; border-radius: 9px; background: #f7f7f2; color: #14281f; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.booking-details dd { min-width: 0; margin: 0; padding: 10px 11px; border: 1px solid #e2e2d8; border-radius: 9px; background: #f7f7f2; color: #14281f; font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
 .booking-details .time-field dd { border-color: #1f7a4d; background: #e6f7b8; }
 .timeline-card { min-height: 330px; padding: 20px 24px; }
-.timeline-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.timeline-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .timeline-heading h2 { font-size: 18px; }
 .timeline-heading p { margin: 0; color: #1f7a4d; font-size: 10px; font-weight: 700; }
-.timeline-labels { display: flex; justify-content: space-between; margin: 18px 0 8px; color: #4d5f55; font: 500 9px "JetBrains Mono", monospace; }
-.timeline-track { position: relative; min-height: 120px; overflow: hidden; border: 1px solid #e2e2d8; border-radius: 10px; background: #f7f7f2; }
-.timeline-request { position: absolute; top: 44px; min-width: 80px; height: 38px; padding: 11px 10px; overflow: hidden; border: 1px solid #1a3d2e; border-radius: 9px; background: #d9ff5a; color: #14281f; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.timeline-tools { display: flex; align-items: center; gap: 12px; }
+.timeline-pan-controls { display: flex; gap: 5px; }
+.timeline-pan-controls button { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid #e2e2d8; border-radius: 50%; background: #fff; color: #14281f; font-size: 16px; cursor: pointer; }
+.timeline-pan-controls button:hover:not(:disabled) { border-color: #1a3d2e; background: #1a3d2e; color: #fff; }
+.timeline-pan-controls button:disabled { opacity: .4; cursor: not-allowed; }
+.timeline-scroll { width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-color: #9aa69d #f1f1eb; scrollbar-width: thin; }
+.timeline-canvas { min-width: 2400px; }
+.timeline-labels { position: relative; height: 20px; margin: 18px 0 8px; color: #4d5f55; font: 500 9px "JetBrains Mono", monospace; }
+.timeline-labels span { position: absolute; bottom: 0; transform: translateX(-50%); white-space: nowrap; }
+.timeline-labels .tick-start { transform: none; }
+.timeline-labels .tick-end { transform: translateX(-100%); }
+.timeline-track { position: relative; width: 100%; min-height: 120px; overflow: hidden; border: 1px solid #e2e2d8; border-radius: 10px; background: #f7f7f2; }
+.timeline-booking, .timeline-request { position: absolute; min-width: 2px; height: 34px; padding: 9px 10px; overflow: hidden; border-radius: 9px; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.timeline-booking { top: 17px; background: #1a3d2e; color: #fff; }
+.timeline-request { top: 67px; border: 1px solid #1a3d2e; background: #d9ff5a; color: #14281f; }
 .fee-card { min-height: 648px; padding: 24px; }
 .fee-card > .field-label { margin-bottom: 8px; }
 .fee-card > h2 { margin: 0 0 38px; color: #14281f; font-size: 25px; font-weight: 800; }
@@ -62,5 +76,7 @@
   .resolved-alert h2 { font-size: 15px; }
   .booking-details { gap: 12px; }
   .booking-card, .timeline-card, .fee-card { padding: 18px; }
+  .timeline-heading { align-items: flex-start; flex-direction: column; }
+  .timeline-tools { width: 100%; justify-content: space-between; }
   .fee-card > h2 { margin-bottom: 24px; }
 }

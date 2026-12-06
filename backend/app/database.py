@@ -160,6 +160,25 @@ def list_user_bookings(db, user_id: int) -> list[dict]:
         cursor.close()
 
 
+def list_slot_bookings_in_window(db, slot_id: int, start_at: datetime,
+                                 end_at: datetime, exclude_booking_id: int | None = None) -> list[dict]:
+    """Return active bookings that overlap a slot timeline window."""
+    cursor = db.cursor(dictionary=True)
+    try:
+        sql = """SELECT id, start_at, end_at FROM bookings
+                 WHERE slot_id=%s AND status IN ('pending','confirmed')
+                   AND start_at < %s AND end_at > %s"""
+        params: list[object] = [slot_id, end_at, start_at]
+        if exclude_booking_id is not None:
+            sql += " AND id <> %s"
+            params.append(exclude_booking_id)
+        sql += " ORDER BY start_at"
+        cursor.execute(sql, tuple(params))
+        return list(cursor.fetchall())
+    finally:
+        cursor.close()
+
+
 def assign_booking_owner(db, booking_id: int, user_id: int) -> None:
     cursor = db.cursor()
     try:
