@@ -12,6 +12,7 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[c]);
   const dateOf = (value) => {
+    if (value instanceof Date) return value;
     const text = String(value ?? "");
     // Older API responses may contain MySQL DATETIME values without a zone;
     // those values are UTC, just like the booking request timestamps.
@@ -58,6 +59,8 @@
   axisStart.setHours(0, 0, 0, 0);
   const axisEnd = new Date(latest);
   axisEnd.setHours(24, 0, 0, 0);
+  axisStart.setDate(axisStart.getDate() - 1);
+  axisEnd.setDate(axisEnd.getDate() + 1);
   const axisDuration = axisEnd.getTime() - axisStart.getTime();
   const pixelsPerHour = 100;
   const canvasWidth = Math.max(740, Math.ceil(axisDuration / hourMs) * pixelsPerHour);
@@ -84,10 +87,21 @@
   el("timeline-labels").innerHTML = labels.join("");
 
   const track = el("timeline-track");
-  track.innerHTML = `
-    ${conflict ? `<div class="timeline-booking" style="left:${position(conflict.start_at)}px;width:${width(conflict.start_at, conflict.end_at)}px">Booked ${esc(timeRange(conflict.start_at, conflict.end_at))}</div>
-    <div class="timeline-overlap" style="left:${position(new Date(Math.max(start.getTime(), dateOf(conflict.start_at).getTime())))}px;width:${width(new Date(Math.max(start.getTime(), dateOf(conflict.start_at).getTime())), new Date(Math.min(end.getTime(), dateOf(conflict.end_at).getTime())))}px"></div>` : ""}
-    <div class="timeline-request" style="left:${position(data.startAt)}px;width:${width(data.startAt, data.endAt)}px">Your request ${esc(timeRange(data.startAt, data.endAt))}</div>`;
+  const overlapStart = conflict ? new Date(Math.max(start.getTime(), dateOf(conflict.start_at).getTime())) : null;
+  const overlapEnd = conflict ? new Date(Math.min(end.getTime(), dateOf(conflict.end_at).getTime())) : null;
+  const renderTimeline = (bookings) => {
+    const bars = bookings.map((booking) => `<div class="timeline-booking" style="left:${position(booking.start_at)}px;width:${width(booking.start_at, booking.end_at)}px">Booked ${esc(timeRange(booking.start_at, booking.end_at))}</div>`);
+    if (conflict && !bookings.some((booking) => dateOf(booking.start_at).getTime() === dateOf(conflict.start_at).getTime()
+      && dateOf(booking.end_at).getTime() === dateOf(conflict.end_at).getTime())) {
+      bars.push(`<div class="timeline-booking" style="left:${position(conflict.start_at)}px;width:${width(conflict.start_at, conflict.end_at)}px">Booked ${esc(timeRange(conflict.start_at, conflict.end_at))}</div>`);
+    }
+    if (conflict && overlapEnd > overlapStart) {
+      bars.push(`<div class="timeline-overlap" style="left:${position(overlapStart)}px;width:${width(overlapStart, overlapEnd)}px"></div>`);
+    }
+    bars.push(`<div class="timeline-request" style="left:${position(data.startAt)}px;width:${width(data.startAt, data.endAt)}px">Your request ${esc(timeRange(data.startAt, data.endAt))}</div>`);
+    track.innerHTML = bars.join("");
+  };
+  renderTimeline([]);
 
   const scroller = el("timeline-scroll");
   const panLeft = el("timeline-pan-left");
@@ -103,6 +117,18 @@
     const bookingCenter = (position(data.startAt) + position(data.endAt)) / 2;
     scroller.scrollLeft = Math.max(0, bookingCenter - scroller.clientWidth / 2);
     updatePanButtons();
+    if (!slot.id) return;
+    const params = new URLSearchParams({
+      start_at: new Date(axisStart.getTime() - hourMs).toISOString(),
+      end_at: new Date(axisEnd.getTime() + hourMs).toISOString(),
+    });
+    window.ParkingLagbeAPI.request(`/api/v1/slots/${encodeURIComponent(slot.id)}/timeline?${params}`)
+      .then(async (response) => {
+        if (!response.ok) return;
+        const result = await response.json();
+        renderTimeline(Array.isArray(result.bookings) ? result.bookings : []);
+      })
+      .catch((error) => console.error("Could not load nearby slot bookings:", error));
   });
   el("overlap-label").textContent = conflict
     ? `Overlap: ${timeRange(new Date(Math.max(start, dateOf(conflict.start_at))), new Date(Math.min(end, dateOf(conflict.end_at))))}`
