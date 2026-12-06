@@ -35,7 +35,7 @@ def ensure_database() -> None:
     """On MySQL/TiDB, create the target database if it does not exist yet."""
     if url.get_backend_name() != "mysql" or not url.database:
         return
-        server_url = URL.create(
+    server_url = URL.create(
         drivername=url.drivername,
         username=url.username,
         password=url.password,

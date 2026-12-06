@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vehicle Parking History | ParkingLagbe?</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- Top bar -->
+  <header class="bg-white border-b border-slate-200">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-5">
+        <a href="/history" class="text-lg font-bold text-indigo-600">ParkingLagbe? <span class="text-slate-400 font-normal text-sm">/ Parking History</span></a>
+        <nav class="flex gap-3 text-sm">
+          <a href="/" class="text-slate-600 hover:text-indigo-600">Home</a>
+          <a href="/members/member_3/availability.html" class="text-slate-600 hover:text-indigo-600">Find a slot</a>
+          <a href="/my-bookings" class="text-slate-600 hover:text-indigo-600">My Bookings</a>
+          <a href="/history" class="font-medium text-indigo-600">Parking History</a>
+        </nav>
+      </div>
+      <div id="userBox" class="hidden items-center gap-3 text-sm">
+        <span id="userName" class="text-slate-600"></span>
+        <button id="logoutBtn" class="px-3 py-1 rounded-md border border-slate-300 hover:bg-slate-100">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-6">
+
+    <!-- Login -->
+    <section id="loginView" class="hidden max-w-sm mx-auto bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+      <h1 class="text-xl font-semibold mb-4">Login</h1>
+      <div class="space-y-3">
+        <input id="email" type="email" placeholder="Email" value="driver@parkinglagbe.com"
+               class="w-full border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+        <input id="password" type="password" placeholder="Password" value="Driver@1234"
+               class="w-full border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+        <button id="loginBtn" class="w-full bg-indigo-600 text-white rounded-md py-2 font-medium hover:bg-indigo-700">Sign in</button>
+        <p id="loginError" class="text-sm text-red-600 hidden"></p>
+        <p class="text-xs text-slate-400">Demo driver is pre-filled (development only).</p>
+      </div>
+    </section>
+
+    <!-- Vehicle list -->
+    <section id="listView" class="hidden">
+      <h1 class="text-2xl font-semibold mb-1">My Vehicles</h1>
+      <p class="text-slate-500 mb-5">Open a vehicle to see its complete parking history.</p>
+      <div id="vehicleGrid" class="grid sm:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- Vehicle history -->
+    <section id="detailView" class="hidden">
+      <button id="backBtn" class="text-sm text-indigo-600 hover:underline mb-3">&larr; All vehicles</button>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h1 id="plate" class="text-2xl font-semibold"></h1>
+          <p id="vtype" class="text-slate-500 text-sm"></p>
+        </div>
+        <button id="exportBtn" class="px-3 py-2 rounded-md border border-slate-300 bg-white text-sm hover:bg-slate-100">⬇ Export CSV</button>
+      </div>
+
+      <!-- Filters -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 mb-5">
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="text-sm">From<br />
+            <input id="dateFrom" type="date" class="border border-slate-300 rounded-md px-2 py-1.5" /></label>
+          <label class="text-sm">To<br />
+            <input id="dateTo" type="date" class="border border-slate-300 rounded-md px-2 py-1.5" /></label>
+          <button id="applyBtn" class="bg-indigo-600 text-white rounded-md px-4 py-2 text-sm hover:bg-indigo-700">Apply</button>
+          <button id="resetBtn" class="rounded-md px-3 py-2 text-sm border border-slate-300 hover:bg-slate-100">Reset</button>
+        </div>
+        <div class="flex flex-wrap gap-2 mt-3 text-xs" id="presets">
+          <button data-days="30"  class="preset px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200">Last 30 days</button>
+          <button data-days="90"  class="preset px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200">Last 3 months</button>
+          <button data-days="365" class="preset px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200">Last 12 months</button>
+          <button data-days="year" class="preset px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200">This year</button>
+        </div>
+        <p id="filterError" class="text-sm text-red-600 mt-2 hidden"></p>
+      </div>
+
+      <!-- Summary -->
+      <div id="summary" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5"></div>
+
+      <!-- Monthly spending -->
+      <div class="bg-white border border-slate-200 rounded-xl p-4 mb-5">
+        <h2 class="font-semibold mb-3">Spending by month</h2>
+        <div id="monthly" class="space-y-2"></div>
+      </div>
+
+      <!-- Timeline -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 class="font-semibold text-lg">Timeline</h2>
+        <div id="kindTabs" class="flex gap-1 text-sm bg-slate-200 rounded-lg p-1">
+          <button data-kind="all"     class="kind-tab px-3 py-1 rounded-md">All</button>
+          <button data-kind="booking" class="kind-tab px-3 py-1 rounded-md">Bookings</button>
+          <button data-kind="fine"    class="kind-tab px-3 py-1 rounded-md">Fines</button>
+          <button data-kind="payment" class="kind-tab px-3 py-1 rounded-md">Payments</button>
+        </div>
+      </div>
+      <ol id="timeline" class="relative border-l-2 border-slate-200 ml-3 space-y-4"></ol>
+      <div class="text-center mt-5">
+        <button id="moreBtn" class="hidden px-4 py-2 rounded-md border border-slate-300 bg-white text-sm hover:bg-slate-100">Load more</button>
+      </div>
+    </section>
+
+    <p id="globalError" class="hidden mt-4 text-sm text-red-600"></p>
+  </main>
+
+  <script src="/static/js/history.js"></script>
+</body>
+</html>

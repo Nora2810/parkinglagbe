@@ -15,7 +15,9 @@ class VehicleType(str, enum.Enum):
 
 
 class SlotType(str, enum.Enum):
-    standard = "Standard"
+    standard = "Standard"  # legacy: accepts Car and Bike (kept so the rates table still works)
+    car = "Car"
+    bike = "Bike"
     electric = "Electric"
     handicap = "Handicap"
 

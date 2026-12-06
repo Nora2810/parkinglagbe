@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>My Bookings | ParkingLagbe?</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- Top bar -->
+  <header class="bg-white border-b border-slate-200">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-5">
+        <a href="/my-bookings" class="text-lg font-bold text-indigo-600">ParkingLagbe? <span class="text-slate-400 font-normal text-sm">/ My Bookings</span></a>
+        <nav class="flex gap-3 text-sm">
+          <a href="/" class="text-slate-600 hover:text-indigo-600">Home</a>
+          <a href="/members/member_3/availability.html" class="text-slate-600 hover:text-indigo-600">Find a slot</a>
+          <a href="/my-bookings" class="font-medium text-indigo-600">My Bookings</a>
+          <a href="/history" class="text-slate-600 hover:text-indigo-600">Parking History</a>
+        </nav>
+      </div>
+      <div id="userBox" class="hidden items-center gap-3 text-sm">
+        <span id="userName" class="text-slate-600"></span>
+        <button id="logoutBtn" class="px-3 py-1 rounded-md border border-slate-300 hover:bg-slate-100">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-6">
+
+    <!-- Login -->
+    <section id="loginView" class="hidden max-w-sm mx-auto bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+      <h1 class="text-xl font-semibold mb-4">Login</h1>
+      <div class="space-y-3">
+        <input id="email" type="email" placeholder="Email" value="driver@parkinglagbe.com"
+               class="w-full border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+        <input id="password" type="password" placeholder="Password" value="Driver@1234"
+               class="w-full border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+        <button id="loginBtn" class="w-full bg-indigo-600 text-white rounded-md py-2 font-medium hover:bg-indigo-700">Sign in</button>
+        <p id="loginError" class="text-sm text-red-600 hidden"></p>
+        <p class="text-xs text-slate-400">Demo driver is pre-filled (development only).</p>
+      </div>
+    </section>
+
+    <!-- Bookings -->
+    <section id="listView" class="hidden">
+      <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
+        <div>
+          <h1 class="text-2xl font-semibold mb-1">My Bookings</h1>
+          <p class="text-slate-500 text-sm">Change the date or time of an upcoming booking, or cancel it.</p>
+        </div>
+        <button id="refreshBtn" class="px-3 py-2 rounded-md border border-slate-300 bg-white text-sm hover:bg-slate-100">↻ Refresh</button>
+      </div>
+
+      <div id="policyNote" class="text-sm bg-indigo-50 text-indigo-800 border border-indigo-100 rounded-lg px-4 py-3 mb-4"></div>
+
+      <div id="scopeTabs" class="inline-flex gap-1 text-sm bg-slate-200 rounded-lg p-1 mb-4">
+        <button data-scope="upcoming"  class="scope-tab px-3 py-1 rounded-md">Upcoming</button>
+        <button data-scope="past"      class="scope-tab px-3 py-1 rounded-md">Past</button>
+        <button data-scope="cancelled" class="scope-tab px-3 py-1 rounded-md">Cancelled</button>
+        <button data-scope="all"       class="scope-tab px-3 py-1 rounded-md">All</button>
+      </div>
+
+      <div id="bookingList" class="space-y-4"></div>
+    </section>
+
+    <p id="globalError" class="hidden mt-4 text-sm text-red-600"></p>
+  </main>
+
+  <!-- Modify modal -->
+  <div id="modifyModal" class="hidden fixed inset-0 z-40 bg-black/40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-5">
+      <h2 class="text-lg font-semibold">Change date / time</h2>
+      <p id="modInfo" class="text-sm text-slate-500 mt-1"></p>
+      <div class="grid grid-cols-2 gap-3 mt-4">
+        <label class="text-sm">Start<br />
+          <input id="modStart" type="datetime-local" class="w-full border border-slate-300 rounded-md px-2 py-1.5" /></label>
+        <label class="text-sm">End<br />
+          <input id="modEnd" type="datetime-local" class="w-full border border-slate-300 rounded-md px-2 py-1.5" /></label>
+      </div>
+      <div id="modPreview" class="mt-4 text-sm bg-slate-50 border border-slate-200 rounded-lg p-3 min-h-[3.5rem]"></div>
+      <p id="modError" class="text-sm text-red-600 mt-2 hidden"></p>
+      <div class="flex justify-end gap-2 mt-5">
+        <button id="modClose" class="px-4 py-2 rounded-md border border-slate-300 text-sm hover:bg-slate-100">Close</button>
+        <button id="modSave" disabled class="px-4 py-2 rounded-md bg-indigo-600 text-white text-sm hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed">Save changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cancel modal -->
+  <div id="cancelModal" class="hidden fixed inset-0 z-40 bg-black/40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-5">
+      <h2 class="text-lg font-semibold">Cancel this booking?</h2>
+      <p id="canInfo" class="text-sm text-slate-500 mt-1"></p>
+      <div id="canPreview" class="mt-4 text-sm rounded-lg p-3 border"></div>
+      <p id="canError" class="text-sm text-red-600 mt-2 hidden"></p>
+      <div class="flex justify-end gap-2 mt-5">
+        <button id="canClose" class="px-4 py-2 rounded-md border border-slate-300 text-sm hover:bg-slate-100">Keep booking</button>
+        <button id="canConfirm" class="px-4 py-2 rounded-md bg-red-600 text-white text-sm hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed">Yes, cancel booking</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg text-sm text-white shadow-lg"></div>
+
+  <script src="/static/js/my_bookings.js"></script>
+</body>
+</html>

@@ -46,11 +46,18 @@ SLOT_EXTRA = {SlotType.standard: 0, SlotType.electric: 10, SlotType.handicap: 0}
 
 DEMO_SLOTS = [
     # code, area, floor, road, building, type, status, lat, lng
-    ("D-101", "Dhanmondi", "B2", "06", "Shubastu, House 12", SlotType.standard, SlotStatus.active, 23.7461, 90.3742),
+    ("D-101", "Dhanmondi", "B2", "06", "Shubastu, House 12", SlotType.car, SlotStatus.active, 23.7461, 90.3742),
     ("D-102", "Dhanmondi", "B2", "06", "Shubastu, House 12", SlotType.electric, SlotStatus.active, 23.7461, 90.3742),
     ("D-103", "Dhanmondi", "B1", "06", "Shubastu, House 12", SlotType.handicap, SlotStatus.active, 23.7461, 90.3742),
-    ("G-201", "Gulshan", "1", "11", "Orchid Plaza", SlotType.standard, SlotStatus.active, 23.7925, 90.4078),
-    ("G-202", "Gulshan", "1", "11", "Orchid Plaza", SlotType.standard, SlotStatus.maintenance, 23.7925, 90.4078),
+    ("G-201", "Gulshan", "1", "11", "Orchid Plaza", SlotType.car, SlotStatus.active, 23.7925, 90.4078),
+    ("G-202", "Gulshan", "1", "11", "Orchid Plaza", SlotType.car, SlotStatus.maintenance, 23.7925, 90.4078),
+    # areas around Dhanmondi (within ~3 km) so the "nearby" fallback of Auto-Assign can be shown
+    ("K-101", "Kalabagan", "G", "1", "House 8", SlotType.car, SlotStatus.active, 23.7495, 90.3835),
+    ("K-102", "Kalabagan", "G", "1", "House 8", SlotType.bike, SlotStatus.active, 23.7495, 90.3835),
+    ("L-101", "Lalmatia", "1", "5", "House 22", SlotType.car, SlotStatus.active, 23.7560, 90.3685),
+    ("L-102", "Lalmatia", "1", "5", "House 22", SlotType.electric, SlotStatus.active, 23.7560, 90.3685),
+    ("M-101", "Mohammadpur", "G", "3", "House 14", SlotType.car, SlotStatus.active, 23.7640, 90.3590),
+    ("M-102", "Mohammadpur", "2", "3", "House 14", SlotType.car, SlotStatus.active, 23.7640, 90.3590),
 ]
 
 
@@ -86,7 +93,9 @@ def seed():
             if not db.get(SystemSetting, key):
                 db.add(SystemSetting(key=key, value=value))
 
-        # Slots
+        # Slots (old "standard" slots from earlier versions become "car" slots)
+        for old in db.scalars(select(Slot).where(Slot.slot_type == SlotType.standard)):
+            old.slot_type = SlotType.car
         for code, area, floor, road, bldg, st, status, lat, lng in DEMO_SLOTS:
             if not db.scalar(select(Slot).where(Slot.slot_code == code)):
                 db.add(Slot(slot_code=code, area=area, floor=floor, road_no=road,

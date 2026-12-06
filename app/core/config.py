@@ -3,10 +3,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     app_name: str = "ParkingLagbe?"
-    database_url: str = "sqlite:///./parkinglagbe.db"
+    database_url: str = "mysql+pymysql://root:@localhost:3306/parkinglagbe?charset=utf8mb4"
     secret_key: str = "dev-only-change-me"
     algorithm: str = "HS256"
-    access_token_expire_minutes: int = 60
+    access_token_expire_minutes: int = 720
 
     # External APIs (filled per member in .env)
     gmail_client_id: str = ""
