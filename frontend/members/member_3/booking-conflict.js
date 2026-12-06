@@ -49,18 +49,61 @@
   el("booking-end").textContent = timeText(data.endAt);
   el("timeline-title").textContent = `Slot ${slot.code || "availability"} · ${dateOf(data.startAt).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}`;
 
-  const minutes = (value) => {
-    const d = dateOf(value);
-    return d.getHours() * 60 + d.getMinutes() - 12 * 60;
+  const hourMs = 60 * 60 * 1000;
+  const points = [start, end];
+  if (conflict) points.push(dateOf(conflict.start_at), dateOf(conflict.end_at));
+  const earliest = new Date(Math.min(...points.map((point) => point.getTime())));
+  const latest = new Date(Math.max(...points.map((point) => point.getTime())));
+  const axisStart = new Date(earliest);
+  axisStart.setHours(0, 0, 0, 0);
+  const axisEnd = new Date(latest);
+  axisEnd.setHours(24, 0, 0, 0);
+  const axisDuration = axisEnd.getTime() - axisStart.getTime();
+  const pixelsPerHour = 100;
+  const canvasWidth = Math.max(740, Math.ceil(axisDuration / hourMs) * pixelsPerHour);
+  const position = (value) => {
+    const timestamp = value instanceof Date ? value.getTime() : dateOf(value).getTime();
+    return ((timestamp - axisStart.getTime()) / axisDuration) * canvasWidth;
   };
-  const position = (value) => Math.max(0, Math.min(100, minutes(value) / 480 * 100));
-  const width = (from, to) => Math.max(2, Math.min(100, position(to)) - position(from));
+  const width = (from, to) => Math.max(2, position(to) - position(from));
+  const canvas = el("timeline-canvas");
+  canvas.style.width = `${canvasWidth}px`;
+
+  const hasMultipleDays = axisDuration > 24 * hourMs;
+  const labels = [];
+  for (let tick = axisStart.getTime(); tick <= axisEnd.getTime(); tick += 2 * hourMs) {
+    const date = new Date(tick);
+    const time = date.toLocaleTimeString(undefined, { hour: "numeric" });
+    const label = hasMultipleDays && date.getHours() === 0
+      ? `${date.toLocaleDateString(undefined, { weekday: "short", day: "numeric" })} ${time}`
+      : time;
+    const alignment = tick === axisStart.getTime() ? "tick-start"
+      : tick >= axisEnd.getTime() ? "tick-end" : "";
+    labels.push(`<span class="${alignment}" style="left:${position(date)}px">${esc(label)}</span>`);
+  }
+  el("timeline-labels").innerHTML = labels.join("");
+
   const track = el("timeline-track");
-  const requestedLeft = position(data.startAt);
   track.innerHTML = `
-    ${conflict ? `<div class="timeline-booking" style="left:${position(conflict.start_at)}%;width:${width(conflict.start_at, conflict.end_at)}%">Booked ${esc(timeRange(conflict.start_at, conflict.end_at))}</div>
-    <div class="timeline-overlap" style="left:${Math.max(position(data.startAt), position(conflict.start_at))}%;width:${Math.max(2, Math.min(position(data.endAt), position(conflict.end_at)) - Math.max(position(data.startAt), position(conflict.start_at)))}%"></div>` : ""}
-    <div class="timeline-request" style="left:${requestedLeft}%;width:${width(data.startAt, data.endAt)}%">Your request ${esc(timeRange(data.startAt, data.endAt))}</div>`;
+    ${conflict ? `<div class="timeline-booking" style="left:${position(conflict.start_at)}px;width:${width(conflict.start_at, conflict.end_at)}px">Booked ${esc(timeRange(conflict.start_at, conflict.end_at))}</div>
+    <div class="timeline-overlap" style="left:${position(new Date(Math.max(start.getTime(), dateOf(conflict.start_at).getTime())))}px;width:${width(new Date(Math.max(start.getTime(), dateOf(conflict.start_at).getTime())), new Date(Math.min(end.getTime(), dateOf(conflict.end_at).getTime())))}px"></div>` : ""}
+    <div class="timeline-request" style="left:${position(data.startAt)}px;width:${width(data.startAt, data.endAt)}px">Your request ${esc(timeRange(data.startAt, data.endAt))}</div>`;
+
+  const scroller = el("timeline-scroll");
+  const panLeft = el("timeline-pan-left");
+  const panRight = el("timeline-pan-right");
+  const updatePanButtons = () => {
+    panLeft.disabled = scroller.scrollLeft <= 1;
+    panRight.disabled = scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 1;
+  };
+  scroller.addEventListener("scroll", updatePanButtons, { passive: true });
+  panLeft.addEventListener("click", () => scroller.scrollBy({ left: -scroller.clientWidth * 0.7, behavior: "smooth" }));
+  panRight.addEventListener("click", () => scroller.scrollBy({ left: scroller.clientWidth * 0.7, behavior: "smooth" }));
+  requestAnimationFrame(() => {
+    const bookingCenter = (position(data.startAt) + position(data.endAt)) / 2;
+    scroller.scrollLeft = Math.max(0, bookingCenter - scroller.clientWidth / 2);
+    updatePanButtons();
+  });
   el("overlap-label").textContent = conflict
     ? `Overlap: ${timeRange(new Date(Math.max(start, dateOf(conflict.start_at))), new Date(Math.min(end, dateOf(conflict.end_at))))}`
     : "Time overlap";
