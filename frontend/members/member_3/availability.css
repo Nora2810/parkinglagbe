@@ -30,24 +30,29 @@ body {
 .page {
   max-width: 1440px;
   margin: 0 auto;
-  padding: 28px 40px 40px;
+  padding: 0 40px 40px;
 }
 
 .app-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 38px;
+  width: 100vw;
+  height: 64px;
+  margin-left: calc(50% - 50vw);
+  padding: 0 max(40px, calc((100vw - 1360px) / 2));
+  background: var(--deep);
+  color: #fff;
 }
 
-.brand { display: flex; align-items: center; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 12px; color: #fff; text-decoration: none; }
 
 .brand-mark {
   width: 38px;
   height: 38px;
   border-radius: 11px;
-  background: var(--deep);
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--deep);
   font-weight: 800;
   font-size: 18px;
   display: grid;
@@ -55,8 +60,9 @@ body {
 }
 
 .brand-name { font-size: 19px; font-weight: 800; letter-spacing: -0.4px; }
-.role { color: var(--muted); font-size: 12px; font-weight: 700; }
+.role { color: #dbe7df; font-size: 12px; font-weight: 700; }
 .account-nav { display: flex; align-items: center; gap: 12px; }
+.app-header .secondary-button { background: transparent; color: #fff; border: 1px solid rgb(255 255 255 / 35%); }
 .my-bookings { margin-top: 28px; }
 .my-bookings .record-row { color: var(--muted); font-size: 13px; }
 
@@ -420,7 +426,8 @@ button:focus-visible, .slot:focus-visible { outline: 3px solid var(--green); out
 }
 
 @media (max-width: 760px) {
-  .page { padding: 20px 16px 32px; }
+  .app-header { padding: 0 16px; }
+  .page { padding: 0 16px 32px; }
   .hero { margin: 44px 0 40px; flex-direction: column; align-items: flex-start; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .area-list { grid-template-columns: minmax(0, 1fr); }

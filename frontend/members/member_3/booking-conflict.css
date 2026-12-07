@@ -1,13 +1,18 @@
 .conflict-page { min-height: 100vh; background: #f2f2ec; }
 .conflict-header {
-  width: min(100% - 80px, 1360px); height: 64px; margin: 0 auto;
+  width: 100%; height: 64px; margin: 0; padding: 0 max(40px, calc((100vw - 1360px) / 2));
   display: flex; align-items: center; justify-content: space-between;
+  background-color: #1a3d2e; color: #fff;
 }
-.conflict-header .brand { display: inline-flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
-.conflict-header .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: #1a3d2e; color: #d9ff5a; font-size: 18px; font-weight: 800; }
+.conflict-header .brand { display: inline-flex; align-items: center; gap: 12px; color: #fff; text-decoration: none; }
+.conflict-header .brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: #d9ff5a; color: #1a3d2e; font-size: 18px; font-weight: 800; }
 .conflict-header .brand-name { font-size: 18px; font-weight: 800; }
-.conflict-header .role { color: #4d5f55; font-size: 12px; font-weight: 700; }
+.conflict-header .role { color: #dbe7df; font-size: 12px; font-weight: 700; }
+.conflict-header .secondary-button { background: transparent; color: #fff; border: 1px solid rgb(255 255 255 / 35%); }
 .conflict-main { width: min(100% - 80px, 1360px); margin: 28px auto 64px; }
+.back-to-availability { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 18px; color: #1f7a4d; font-size: 13px; font-weight: 700; text-decoration: none; }
+.back-to-availability:hover { text-decoration: underline; }
+.back-to-availability span { font-size: 20px; line-height: 1; }
 .conflict-main > .eyebrow { margin: 0 0 8px; color: #4d5f55; font: 500 10px "JetBrains Mono", monospace; letter-spacing: .3px; }
 .conflict-main > h1 { margin: 0 0 32px; color: #14281f; font-size: 42px; line-height: 1.15; font-weight: 800; letter-spacing: -1px; }
 .conflict-alert { display: flex; align-items: center; gap: 18px; min-height: 94px; margin-bottom: 16px; padding: 18px; border: 1px solid #ebb8b0; border-radius: 18px; background: #fdecea; }
@@ -78,7 +83,8 @@
   .alternative-list { max-height: 420px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 620px) {
-  .conflict-header, .conflict-main { width: calc(100% - 32px); }
+  .conflict-header { width: 100%; padding: 0 16px; }
+  .conflict-main { width: calc(100% - 32px); }
   .conflict-main { margin-top: 24px; }
   .conflict-main > h1 { font-size: 34px; }
   .conflict-alert { align-items: flex-start; }

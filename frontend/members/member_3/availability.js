@@ -98,6 +98,16 @@
     el("vehicle-type-badge").textContent = vehicle
       ? `${vehicleTypeCode(vehicle.vehicle_type)} · ${vehicle.vehicle_type}`
       : "Choose a vehicle";
+    const message = el("vehicle-message");
+    const submitButton = el("submit-booking");
+    const matchesSlot = Boolean(vehicle && state.bookingSlot
+      && vehicle.vehicle_type === state.bookingSlot.type);
+    if (vehicle && state.bookingSlot && !matchesSlot) {
+      message.textContent = `This is a ${state.bookingSlot.type} slot, but the selected vehicle is ${vehicle.vehicle_type}. Choose a matching vehicle or slot.`;
+    } else if (vehicle && matchesSlot) {
+      message.textContent = "";
+    }
+    submitButton.disabled = !matchesSlot;
   }
 
   async function loadRegisteredVehicles() {
@@ -128,9 +138,9 @@
         return `<option value="${Number(vehicle.id)}">${plate} · ${code} (${type})</option>`;
       }).join("")}`;
       select.disabled = false;
-      select.value = String(state.vehicles[0].id);
+      const matchingVehicle = state.vehicles.find((vehicle) => vehicle.vehicle_type === state.bookingSlot?.type);
+      select.value = String((matchingVehicle || state.vehicles[0]).id);
       updateVehicleTypeBadge();
-      submitButton.disabled = false;
     } catch (error) {
       state.vehicles = [];
       select.innerHTML = '<option value="">Could not load vehicles</option>';
