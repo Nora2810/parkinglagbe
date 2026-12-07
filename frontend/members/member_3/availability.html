@@ -103,8 +103,9 @@
       <p class="vehicle-message" id="vehicle-message" role="status"></p>
       <a class="vehicle-register-link" id="vehicle-register-link" href="../member_1/vehicles.html" hidden>Register a vehicle</a>
       <label class="booking-field">
-        Start time
-        <input name="start_at" type="datetime-local" required>
+        Start time (set automatically)
+        <input name="start_at" type="datetime-local" aria-readonly="true"
+               title="The start time is set automatically" readonly required>
       </label>
       <label class="booking-field">
         End time

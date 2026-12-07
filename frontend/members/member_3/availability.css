@@ -367,6 +367,7 @@ h1 span { color: #1e935f; }
   color: var(--ink);
   font: inherit;
 }
+.booking-field input[readonly] { background: var(--bg); color: var(--muted); cursor: not-allowed; }
 .vehicle-select-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
 .vehicle-type-badge { min-width: 82px; padding: 8px 10px; border: 1px solid var(--lime-border); border-radius: 18px; background: var(--lime); color: var(--deep); text-align: center; font-size: 11px; font-weight: 800; }
 .vehicle-message { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
