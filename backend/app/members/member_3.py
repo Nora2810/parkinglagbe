@@ -377,6 +377,19 @@ def create_booking(request: BookingRequest, user: CurrentDriver) -> BookingRespo
         slot = lock_bookable_slot(cursor, request.slot_id)
         if slot is None:
             raise HTTPException(status_code=404, detail="Active parking slot not found.")
+        plate_key = "".join(character for character in plate if character.isalnum())
+        cursor.execute("""SELECT vehicle_type FROM vehicles
+                          WHERE user_id=%s AND plate_key=%s""", (user["id"], plate_key))
+        vehicle = cursor.fetchone()
+        if vehicle is None:
+            raise HTTPException(status_code=422,
+                                detail="Choose a vehicle registered to your account before booking.")
+        if vehicle["vehicle_type"] != slot["slot_type"]:
+            raise HTTPException(
+                status_code=422,
+                detail=(f"This is a {slot['slot_type']} slot, but the selected vehicle is "
+                        f"{vehicle['vehicle_type']}. Choose a matching vehicle or slot."),
+            )
         if find_booking_conflict(cursor, slot["id"], start_at, end_at):
             raise booking_conflict_error(cursor, slot, start_at, end_at)
 
