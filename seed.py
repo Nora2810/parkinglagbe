@@ -3,7 +3,7 @@
 from datetime import datetime, time, timedelta, timezone
 
 from backend.app.database import get_db, init_db, utcnow
-from backend.app.members.member_1 import ensure_member_1_schema
+from backend.app.members.member_1 import ensure_member_1_schema, plate_key
 from backend.app.members.member_2 import ensure_member_2_schema
 from backend.app.security import hash_password
 
@@ -28,6 +28,7 @@ DEMO_HOST = ("Host Admin", "host@parkinglagbe.com", "01700000001", "Host@12345")
 # Local-only driver accounts and bookings for Member 3's conflict/time flow.
 DHAKA = timezone(timedelta(hours=6), name="Asia/Dhaka")
 DEMO_DRIVER = ("Member 3 Demo Driver", "demo.member3@example.com", "01700000002", "DemoDriver!2026")
+DEMO_VEHICLE_PLATE = "DHAKA METRO M3-01"
 DEMO_BOOKING_OWNER = ("Member 3 Demo Booking Owner", "demo.booking.owner@example.com",
                       "01700000003", "DemoOwner!2026")
 DEMO_BOOKINGS = (("M3DEMO-01", 10, 11), ("M3DEMO-02", 14, 15))
@@ -85,8 +86,13 @@ def seed() -> None:
             VALUES (%s, %s, %s, %s, 'host', %s)
         """, (name, email, phone, hash_password(password), now))
 
-        _upsert_demo_driver(cursor, DEMO_DRIVER, now)
+        driver_id = _upsert_demo_driver(cursor, DEMO_DRIVER, now)
         owner_id = _upsert_demo_driver(cursor, DEMO_BOOKING_OWNER, now)
+        cursor.execute("""
+            INSERT IGNORE INTO vehicles
+                (user_id, plate, plate_key, vehicle_type, created_at, updated_at)
+            VALUES (%s, %s, %s, 'Car', %s, %s)
+        """, (driver_id, DEMO_VEHICLE_PLATE, plate_key(DEMO_VEHICLE_PLATE), now, now))
         cursor.execute("SELECT id, status FROM slots WHERE code = %s", ("D-101",))
         demo_slot = cursor.fetchone()
         if demo_slot is None or demo_slot["status"] != "active":
@@ -111,6 +117,7 @@ def seed() -> None:
         db.commit()
         print("Seed complete. Member 3 demo data is ready.")
         print(f"Demo driver: {DEMO_DRIVER[1]} / {DEMO_DRIVER[3]}")
+        print(f"Registered demo vehicle: {DEMO_VEHICLE_PLATE} (Car)")
         print(f"Slot D-101: tomorrow ({tomorrow}, Dhaka time) has demo bookings 10-11 AM and 2-3 PM.")
         print("Try a conflict at 10:30-11:30 AM or a free booking at 12-1 PM.")
     except Exception:

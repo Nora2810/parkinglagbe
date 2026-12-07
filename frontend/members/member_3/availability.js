@@ -12,6 +12,7 @@
     selectedAreaId: null,
     selectedSlotId: null,
     bookingSlot: null,
+    vehicles: [],
     pollTimer: null,
     loading: false,
     toastTimer: null,
@@ -87,11 +88,64 @@
     return localDate.toISOString().slice(0, 16);
   }
 
-  function openBookingDialog(slot) {
+  function vehicleTypeCode(type) {
+    return ({ Car: "C", Bike: "B", Electric: "EV", Handicap: "H" })[type] || "?";
+  }
+
+  function updateVehicleTypeBadge() {
+    const vehicleId = el("booking-form").elements.namedItem("vehicle_id").value;
+    const vehicle = state.vehicles.find((item) => String(item.id) === vehicleId);
+    el("vehicle-type-badge").textContent = vehicle
+      ? `${vehicleTypeCode(vehicle.vehicle_type)} · ${vehicle.vehicle_type}`
+      : "Choose a vehicle";
+  }
+
+  async function loadRegisteredVehicles() {
+    const select = el("booking-form").elements.namedItem("vehicle_id");
+    const submitButton = el("submit-booking");
+    const message = el("vehicle-message");
+    const registerLink = el("vehicle-register-link");
+    select.disabled = true;
+    submitButton.disabled = true;
+    message.textContent = "";
+    registerLink.hidden = true;
+    try {
+      const response = await api.request("/api/v1/vehicles", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      state.vehicles = Array.isArray(result.vehicles) ? result.vehicles : [];
+      if (!state.vehicles.length) {
+        select.innerHTML = '<option value="">No registered vehicles</option>';
+        message.textContent = "Register a vehicle before booking from live availability.";
+        registerLink.hidden = false;
+        updateVehicleTypeBadge();
+        return;
+      }
+      select.innerHTML = `<option value="">Choose a vehicle</option>${state.vehicles.map((vehicle) => {
+        const type = escapeHtml(vehicle.vehicle_type);
+        const plate = escapeHtml(vehicle.plate);
+        const code = vehicleTypeCode(vehicle.vehicle_type);
+        return `<option value="${Number(vehicle.id)}">${plate} · ${code} (${type})</option>`;
+      }).join("")}`;
+      select.disabled = false;
+      select.value = String(state.vehicles[0].id);
+      updateVehicleTypeBadge();
+      submitButton.disabled = false;
+    } catch (error) {
+      state.vehicles = [];
+      select.innerHTML = '<option value="">Could not load vehicles</option>';
+      message.textContent = "Could not load your registered vehicles. Refresh and try again.";
+      console.error("Registered vehicles failed to load:", error);
+      updateVehicleTypeBadge();
+    }
+  }
+
+  async function openBookingDialog(slot) {
     state.bookingSlot = slot;
     el("booking-slot").textContent = `${slot.code} · ${slot.type} · floor ${slot.floor}`;
     el("booking-message").textContent = "";
     el("booking-alternatives").replaceChildren();
+    el("vehicle-message").textContent = "";
 
     const start = new Date(Date.now() + 60 * 60 * 1000);
     const end = new Date(start.getTime() + 60 * 60 * 1000);
@@ -99,6 +153,7 @@
     form.elements.namedItem("start_at").value = toLocalInputValue(start);
     form.elements.namedItem("end_at").value = toLocalInputValue(end);
     el("booking-dialog").showModal();
+    await loadRegisteredVehicles();
   }
 
   function showAlternatives(alternatives) {
@@ -119,7 +174,13 @@
   async function submitBooking(event) {
     event.preventDefault();
     const form = event.currentTarget;
-    const plate = form.elements.namedItem("vehicle_plate").value.trim();
+    const vehicleId = form.elements.namedItem("vehicle_id").value;
+    const vehicle = state.vehicles.find((item) => String(item.id) === vehicleId);
+    if (!vehicle) {
+      el("vehicle-message").textContent = "Choose a registered vehicle to continue.";
+      return;
+    }
+    const plate = vehicle.plate;
     const startValue = form.elements.namedItem("start_at").value;
     const endValue = form.elements.namedItem("end_at").value;
     const submitButton = el("submit-booking");
@@ -182,7 +243,7 @@
       el("booking-message").textContent = "Could not reach the booking service. Try again.";
       console.error("Booking request failed:", error);
     } finally {
-      submitButton.disabled = false;
+      submitButton.disabled = state.vehicles.length === 0;
     }
   }
 
@@ -378,6 +439,7 @@
   });
 
   el("booking-form").addEventListener("submit", submitBooking);
+  el("booking-form").elements.namedItem("vehicle_id").addEventListener("change", updateVehicleTypeBadge);
 
   el("logout-button").addEventListener("click", async () => {
     await api.request("/api/v1/auth/logout", { method: "POST" });

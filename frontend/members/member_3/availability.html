@@ -92,9 +92,16 @@
       <p class="booking-slot" id="booking-slot"></p>
 
       <label class="booking-field">
-        Vehicle plate
-        <input name="vehicle_plate" autocomplete="off" maxlength="30" required>
+        Registered vehicle
+        <span class="vehicle-select-row">
+          <select name="vehicle_id" aria-describedby="vehicle-type-badge vehicle-message" required disabled>
+            <option value="">Loading registered vehicles...</option>
+          </select>
+          <span class="vehicle-type-badge" id="vehicle-type-badge" aria-live="polite">—</span>
+        </span>
       </label>
+      <p class="vehicle-message" id="vehicle-message" role="status"></p>
+      <a class="vehicle-register-link" id="vehicle-register-link" href="../member_1/vehicles.html" hidden>Register a vehicle</a>
       <label class="booking-field">
         Start time
         <input name="start_at" type="datetime-local" required>
