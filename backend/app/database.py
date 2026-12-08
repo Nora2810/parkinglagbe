@@ -14,13 +14,21 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 def get_db():
     """Open a MySQL connection using settings from backend/.env."""
-    return mysql.connector.connect(
+    kwargs = dict(
         host=os.getenv("DB_HOST", "localhost"),
         port=int(os.getenv("DB_PORT", "3306")),
         user=os.getenv("DB_USER", "root"),
         password=os.getenv("DB_PASSWORD", ""),
         database=os.getenv("DB_NAME", "parkinglagbe"),
     )
+    if os.getenv("DB_SSL", "").lower() in ("1", "true", "yes"):
+        import certifi
+        kwargs.update(
+            ssl_ca=os.getenv("DB_SSL_CA") or certifi.where(),
+            ssl_verify_cert=True,
+            ssl_verify_identity=True,
+        )
+    return mysql.connector.connect(**kwargs)
 
 
 def utcnow() -> datetime:
