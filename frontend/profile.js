@@ -1,0 +1,241 @@
+/* Profile page: every role sees and edits their details; drivers also see their
+   licence, papers and vehicles, hosts the slots they added. */
+
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+  const when = (iso) => (iso ? new Date(iso).toLocaleDateString([], { dateStyle: "medium" }) : "");
+  const message = $("message");
+  const form = $("details-form");
+  const ROLE_LABEL = { driver: "Driver", host: "Host", attendant: "Attendant", admin: "System admin" };
+  let profile = null;
+  let photoUrl = null;
+
+  function say(text, ok = false) {
+    message.textContent = text;
+    message.classList.toggle("is-success", ok);
+  }
+
+  async function request(path, options = {}) {
+    let response;
+    try {
+      response = await ParkingLagbeAPI.request(path, { cache: "no-store", ...options });
+    } catch {
+      throw new Error("Cannot reach the server. Is the API running?");
+    }
+    if (response.status === 401) {
+      location.assign(`auth.html?mode=login&next=${encodeURIComponent(location.pathname)}`);
+      throw new Error("Sign in to continue.");
+    }
+    if (response.status === 204) return null;
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = data.detail;
+      const error = new Error(Array.isArray(detail)
+        ? detail.map((d) => (d.msg || "Invalid value").replace(/^Value error, /, "")).join(" ")
+        : (typeof detail === "string" ? detail : `Request failed (${response.status})`));
+      error.fields = Array.isArray(detail) ? detail.map((d) => d.loc?.[d.loc.length - 1]) : [];
+      throw error;
+    }
+    return data;
+  }
+
+  /* ------------------------------------------------------------ rendering */
+
+  const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+
+  async function renderPhoto() {
+    const avatar = $("avatar");
+    if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = null; }
+    if (profile.has_photo) {
+      try {
+        const response = await ParkingLagbeAPI.request("/api/v1/profile/photo", { cache: "no-store" });
+        if (response.ok) {
+          photoUrl = URL.createObjectURL(await response.blob());
+          avatar.innerHTML = `<img src="${photoUrl}" alt="${esc(profile.full_name)}">`;
+        }
+      } catch { /* fall back to initials */ }
+    }
+    if (!photoUrl) avatar.textContent = initials(profile.full_name);
+    $("photo-label").textContent = profile.has_photo ? "Change photo" : "Upload photo";
+    $("photo-remove").hidden = !profile.has_photo;
+  }
+
+  function fact(label, value, hint = "") {
+    return `<div><dt>${label}</dt><dd>${value ? esc(value) : `<span class="empty-value">${esc(hint || "Not added yet")}</span>`}</dd></div>`;
+  }
+
+  function renderDetails() {
+    $("details-view").innerHTML = [
+      fact("Full name", profile.full_name),
+      fact("Phone number", profile.phone),
+      fact("NID number", profile.nid_no, "Not added yet — press Edit to add it"),
+      fact("Email", profile.email),
+      fact("User ID", String(profile.id)),
+    ].join("");
+  }
+
+  function renderDriver() {
+    const driver = profile.driver;
+    $("driver-panel").hidden = !driver;
+    if (!driver) return;
+    const papers = driver.papers.vehicles_with_papers
+      ? `Submitted for ${driver.papers.vehicles_with_papers} vehicle${driver.papers.vehicles_with_papers === 1 ? "" : "s"} (last on ${when(driver.papers.last_submitted_at)})`
+      : "";
+    $("driver-facts").innerHTML = [
+      fact("Licence no.", driver.license_no, "Filled in when you register a vehicle"),
+      fact("Papers", papers, "Filled in when you register a vehicle"),
+    ].join("");
+    $("vehicle-empty").hidden = driver.vehicles.length > 0;
+    const STATUS = { approved: "Approved", pending: "Waiting for approval", rejected: "Rejected" };
+    $("vehicle-list").innerHTML = driver.vehicles.map((v) => `
+      <li>
+        <span class="plate">${esc(v.plate)}</span>
+        <span class="tags"><span class="pill">${esc(v.vehicle_type)}</span>
+          <span class="pill is-${esc(v.status)}">${esc(STATUS[v.status] || v.status)}</span></span>
+      </li>`).join("");
+  }
+
+  function renderHost() {
+    const host = profile.host;
+    $("host-panel").hidden = !host;
+    if (!host) return;
+    $("slot-empty").hidden = host.slots.length > 0;
+    $("slot-rows").innerHTML = host.slots.map((s) => `
+      <tr>
+        <td class="code">${esc(s.code)}</td>
+        <td>${esc(s.area)}</td>
+        <td>${esc(s.road_no || "—")}</td>
+        <td>${esc(s.building_name || "—")}</td>
+        <td>${esc(s.floor)}</td>
+        <td>${esc(s.slot_type)}</td>
+        <td><span class="pill is-${esc(s.status)}">${esc(s.status)}</span></td>
+      </tr>`).join("");
+  }
+
+  function render() {
+    $("layout").hidden = false;
+    if (profile.role === "host") {
+      $("home-link").href = "members/member_2/host-slots.html";
+      $("home-link").textContent = "← Parking slots";
+    }
+    $("hero-name").textContent = profile.full_name;
+    $("signed-in-user").textContent = profile.full_name;
+    $("card-name").textContent = profile.full_name;
+    $("card-role").textContent = ROLE_LABEL[profile.role] || profile.role;
+    $("card-email").textContent = profile.email;
+    $("card-joined").textContent = profile.created_at ? `Member since ${when(profile.created_at)}` : "";
+    renderDetails();
+    renderDriver();
+    renderHost();
+    renderPhoto();
+  }
+
+  /* ------------------------------------------------------------ editing */
+
+  function setEditing(on) {
+    form.hidden = !on;
+    $("details-view").hidden = on;
+    $("edit").hidden = on;
+    if (on) {
+      $("full-name").value = profile.full_name;
+      $("phone").value = profile.phone;
+      $("nid").value = profile.nid_no || "";
+      form.querySelectorAll("input").forEach((input) => input.removeAttribute("aria-invalid"));
+      $("full-name").focus();
+    }
+  }
+  $("edit").addEventListener("click", () => { say(""); setEditing(true); });
+  $("cancel").addEventListener("click", () => { say(""); setEditing(false); });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    say("");
+    const body = {
+      full_name: $("full-name").value.trim(),
+      phone: $("phone").value.trim(),
+      nid_no: $("nid").value.replace(/[\s-]/g, "") || null,
+    };
+    const problems = [];
+    if (body.full_name.length < 2) problems.push(["full-name", "Enter your full name."]);
+    if (body.phone.replace(/\D/g, "").length < 7) problems.push(["phone", "Enter a valid phone number."]);
+    if (body.nid_no && !/^(\d{10}|\d{13}|\d{17})$/.test(body.nid_no)) problems.push(["nid", "NID number must be 10, 13 or 17 digits."]);
+    form.querySelectorAll("input").forEach((input) => input.removeAttribute("aria-invalid"));
+    if (problems.length) {
+      problems.forEach(([id]) => $(id).setAttribute("aria-invalid", "true"));
+      $(problems[0][0]).focus();
+      say(problems.map((p) => p[1]).join(" "));
+      return;
+    }
+    const button = $("save");
+    button.disabled = true;
+    try {
+      profile = (await request("/api/v1/profile", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      })).profile;
+      setEditing(false);
+      render();
+      say("Your details were saved.", true);
+    } catch (error) {
+      const map = { full_name: "full-name", phone: "phone", nid_no: "nid" };
+      (error.fields || []).forEach((f) => map[f] && $(map[f]).setAttribute("aria-invalid", "true"));
+      say(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  /* ------------------------------------------------------------ photo */
+
+  $("photo-input").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    say("");
+    if (file.size > 5 * 1024 * 1024) { say("The picture must be 5 MB or smaller."); return; }
+    const data = new FormData();
+    data.append("photo", file);
+    $("photo-label").textContent = "Uploading…";
+    try {
+      await request("/api/v1/profile/photo", { method: "POST", body: data });
+      profile.has_photo = true;
+      await renderPhoto();
+      say("Profile picture updated.", true);
+    } catch (error) {
+      say(error.message);
+      $("photo-label").textContent = profile.has_photo ? "Change photo" : "Upload photo";
+    }
+  });
+
+  $("photo-remove").addEventListener("click", async () => {
+    if (!window.confirm("Remove your profile picture?")) return;
+    say("");
+    try {
+      await request("/api/v1/profile/photo", { method: "DELETE" });
+      profile.has_photo = false;
+      await renderPhoto();
+      say("Profile picture removed.", true);
+    } catch (error) {
+      say(error.message);
+    }
+  });
+
+  $("logout-button").addEventListener("click", async () => {
+    await ParkingLagbeAPI.request("/api/v1/auth/logout", { method: "POST" });
+    location.assign("auth.html?mode=login");
+  });
+
+  async function start() {
+    try {
+      profile = (await request("/api/v1/profile")).profile;
+      render();
+    } catch (error) {
+      say(error.message);
+    }
+  }
+  start();
+})();

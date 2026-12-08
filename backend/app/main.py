@@ -16,6 +16,7 @@ from backend.app.members.member_2 import (assign_router as member_2_assign_route
                                           host_router as member_2_host_router)
 from backend.app.members.member_3 import router as member_3_router
 from backend.app.members.common_auth import router as common_auth_router
+from backend.app.members.profile import ensure_profile_schema, router as profile_router
 from backend.app.members.system_admin import (admin_router as system_admin_router,
                                               ensure_admin_schema,
                                               requests_router as vehicle_requests_router)
@@ -28,6 +29,7 @@ async def lifespan(_: FastAPI):
     ensure_member_2_schema()
     ensure_member_1_schema()
     ensure_admin_schema()  # after Member 1: adds approval columns to vehicles
+    ensure_profile_schema()  # profile picture columns on users
     yield
 
 app = FastAPI(title="ParkingLagbe API", version="0.1.0", lifespan=lifespan)
@@ -55,5 +57,6 @@ app.include_router(member_3_router)
 app.include_router(common_auth_router)
 app.include_router(vehicle_requests_router)
 app.include_router(system_admin_router)
+app.include_router(profile_router)
 frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
 app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="frontend")

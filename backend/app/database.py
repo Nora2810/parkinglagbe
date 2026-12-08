@@ -94,8 +94,13 @@ def init_db() -> None:
                               WHERE table_schema=DATABASE() AND table_name='users'
                                 AND column_name='nid_no'""")
             if not cursor.fetchone()[0]:
-                cursor.execute("""ALTER TABLE users
-                                  ADD COLUMN nid_no VARCHAR(17) NULL UNIQUE AFTER phone""")
+                # Two separate steps: TiDB cannot add a column and a UNIQUE key in one ALTER.
+                cursor.execute("ALTER TABLE users ADD COLUMN nid_no VARCHAR(17) NULL AFTER phone")
+            cursor.execute("""SELECT COUNT(*) FROM information_schema.statistics
+                              WHERE table_schema=DATABASE() AND table_name='users'
+                                AND column_name='nid_no' AND non_unique=0""")
+            if not cursor.fetchone()[0]:
+                cursor.execute("ALTER TABLE users ADD UNIQUE INDEX ux_users_nid_no (nid_no)")
         finally:
             cursor.close()
         db.commit()

@@ -22,6 +22,14 @@ SESSION_COOKIE = "parkinglagbe_session"
 SESSION_TTL = timedelta(hours=12)
 
 
+def clean_nid_no(value: str) -> str:
+    """Bangladesh NIDs are 10 (smart card), 13 or 17 digits; spaces/dashes are dropped."""
+    digits = re.sub(r"[\s-]", "", value)
+    if not digits.isdigit() or len(digits) not in (10, 13, 17):
+        raise ValueError("NID number must be 10, 13 or 17 digits.")
+    return digits
+
+
 class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     email: EmailStr
@@ -34,11 +42,7 @@ class RegisterRequest(BaseModel):
     @field_validator("nid_no")
     @classmethod
     def clean_nid(cls, value: str) -> str:
-        # Bangladesh NIDs are 10 (smart card), 13 or 17 digits; spaces/dashes are dropped.
-        digits = re.sub(r"[\s-]", "", value)
-        if not digits.isdigit() or len(digits) not in (10, 13, 17):
-            raise ValueError("NID number must be 10, 13 or 17 digits.")
-        return digits
+        return clean_nid_no(value)
 
 
 class LoginRequest(BaseModel):

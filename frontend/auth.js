@@ -190,9 +190,10 @@
     return errors;
   }
 
-  function targetAfterLogin() {
+  function targetAfterLogin(user) {
     const value = params.get("next");
-    return value && value.startsWith("/") && !value.startsWith("//") ? value : "index.html";
+    if (value && value.startsWith("/") && !value.startsWith("//")) return value;
+    return user?.role === "host" ? "members/member_2/host-slots.html" : "index.html";
   }
 
   /* ------------------------------------------------------------- submit */
@@ -219,7 +220,7 @@
         return;
       }
       showAlert(form === registerForm ? "Account created. Taking you in…" : "Signed in. Redirecting…", "success");
-      window.location.assign(targetAfterLogin());
+      window.location.assign(targetAfterLogin(result.user));
     } catch (error) {
       showAlert("We couldn't reach the account service. Check your connection and try again.");
       console.error("Account request failed:", error);

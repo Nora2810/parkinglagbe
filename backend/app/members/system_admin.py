@@ -472,6 +472,8 @@ def user_detail(user_id: int, _: CurrentAdmin) -> dict:
         if row is None:
             raise HTTPException(status_code=404, detail="User not found.")
         user = _user_out(row)
+        cursor.execute("SELECT photo_file IS NOT NULL AS has_photo FROM users WHERE id = %s", (user_id,))
+        user["has_photo"] = bool(cursor.fetchone()["has_photo"])
         cursor.execute(_REQUEST_SELECT + " WHERE v.user_id = %s ORDER BY v.created_at, v.id",
                        (user_id,))
         user["vehicles"] = [_admin_request(item) for item in cursor.fetchall()]

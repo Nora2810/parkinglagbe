@@ -19,9 +19,15 @@
       }
 
       const { user } = await response.json();
+      if (user.role === "host") {
+        // Hosts have no home page: Parking Slots is their start page.
+        window.location.replace("members/member_2/host-slots.html");
+        return;
+      }
       document.getElementById("welcome-copy").textContent = `Signed in as ${user.full_name} · ${user.role}.`;
       const roleContent = user.role === "driver"
-        ? link("members/member_1/vehicles.html", "My vehicles")
+        ? link("profile.html", "My profile").replace("<a ", "<a data-profile-link ")
+          + link("members/member_1/vehicles.html", "My vehicles")
           + link("members/member_1/prebook.html", "Pre-book a slot")
           + link("members/member_3/availability.html", "Live availability and booking")
           + link("members/member_2/auto-assign.html", "Auto-assign the nearest slot")

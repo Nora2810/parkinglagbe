@@ -35,6 +35,22 @@
     return `<div><dt>${label}</dt><dd>${esc(value || "—")}</dd></div>`;
   }
 
+  async function showProfilePhoto(userId) {
+    const node = $("user-photo");
+    try {
+      const response = await ParkingLagbeAPI.request(`/api/v1/admin/users/${userId}/photo`, { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const img = document.createElement("img");
+      img.className = "photo";
+      img.alt = "Profile picture";
+      img.style.cssText = node.style.cssText;
+      img.src = URL.createObjectURL(await response.blob());
+      node.replaceWith(img);
+    } catch {
+      node.textContent = "No photo";
+    }
+  }
+
   async function showUser(id) {
     state.selected = id;
     renderRows();
@@ -53,6 +69,7 @@
           </div>
         </li>`).join("");
       $("detail").innerHTML = `
+        <div class="photo" id="user-photo" style="width:96px;height:96px;border-radius:50%;margin-bottom:10px">${user.has_photo ? "…" : "No photo"}</div>
         <h2>${esc(user.full_name)}</h2>
         <dl class="facts">
           ${fact("Role", user.role)}
@@ -66,6 +83,7 @@
         ${user.role === "driver"
           ? `<h2 style="margin-top:18px">Vehicles</h2>${vehicles ? `<ul class="detail-vehicles">${vehicles}</ul>` : '<p class="muted">No vehicles yet.</p>'}`
           : ""}`;
+      if (user.has_photo) showProfilePhoto(user.id);
       document.querySelectorAll("#detail [data-photo]").forEach((node) => {
         if (node.dataset.photo) fillPhoto(node, node.dataset.photo);
       });

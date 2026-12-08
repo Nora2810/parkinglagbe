@@ -99,6 +99,14 @@ def seed() -> None:
             VALUES (%s, %s, %s, %s, 'host', %s)
         """, (name, email, phone, hash_password(password), now))
 
+        cursor.execute("SELECT id FROM users WHERE email = %s", (DEMO_HOST[1],))
+        demo_host = cursor.fetchone()
+        if demo_host:
+            codes = [slot[0] for slot in DEMO_SLOTS]
+            marks = ", ".join(["%s"] * len(codes))
+            cursor.execute(f"UPDATE slots SET host_id = %s WHERE host_id IS NULL AND code IN ({marks})",
+                           (demo_host["id"], *codes))
+
         name, email, phone, password = SYSTEM_ADMIN
         cursor.execute("""
             INSERT IGNORE INTO users

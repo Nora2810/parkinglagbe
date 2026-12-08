@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Profile | ParkingLagbe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="profile.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name">ParkingLagbe?</span>
+    </a>
+    <div class="account">
+      <a class="btn btn-ghost" id="home-link" href="index.html">← Home</a>
+      <span id="signed-in-user">Checking account…</span>
+      <button class="btn btn-ghost" id="logout-button" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <p class="eyebrow">MY PROFILE</p>
+      <h1 id="hero-name">Your profile</h1>
+    </section>
+
+    <p class="message" id="message" role="alert"></p>
+
+    <div class="layout" id="layout" hidden>
+      <aside class="panel id-card">
+        <div class="avatar" id="avatar" aria-label="Profile picture"></div>
+        <div class="photo-actions">
+          <label class="btn btn-primary btn-sm" for="photo-input" id="photo-label">Upload photo</label>
+          <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+          <button class="btn btn-sm btn-danger" id="photo-remove" type="button" hidden>Remove</button>
+        </div>
+
+        <h2 class="id-name" id="card-name"></h2>
+        <span class="pill" id="card-role"></span>
+        <p class="muted center" id="card-email"></p>
+        <p class="muted center" id="card-joined"></p>
+      </aside>
+
+      <div class="stack">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Personal details</h2>
+            <button class="btn btn-sm" id="edit" type="button">Edit</button>
+          </div>
+
+          <dl class="facts" id="details-view"></dl>
+
+          <form id="details-form" novalidate hidden>
+            <label class="field">
+              <span class="lbl">FULL NAME</span>
+              <input id="full-name" name="full_name" maxlength="120" autocomplete="name" required>
+            </label>
+            <div class="row">
+              <label class="field">
+                <span class="lbl">PHONE NUMBER</span>
+                <input id="phone" name="phone" type="tel" inputmode="tel" maxlength="30" autocomplete="tel" required>
+              </label>
+              <label class="field">
+                <span class="lbl">NID NUMBER</span>
+                <input id="nid" name="nid_no" inputmode="numeric" maxlength="20" placeholder="10, 13 or 17 digits">
+              </label>
+            </div>
+            <p class="muted">Email and user ID cannot be changed here: the email is your sign-in name.</p>
+            <div class="actions">
+              <button class="btn" id="cancel" type="button">Cancel</button>
+              <button class="btn btn-primary" id="save" type="submit">Save changes</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel" id="driver-panel" hidden>
+          <div class="panel-head">
+            <h2>Driving details</h2>
+            <a class="btn btn-sm" href="members/member_1/vehicles.html">+ Register a vehicle</a>
+          </div>
+          <dl class="facts" id="driver-facts"></dl>
+          <h3 class="sub">My vehicles</h3>
+          <ul class="list" id="vehicle-list"></ul>
+          <p class="empty" id="vehicle-empty" hidden>No vehicles yet. Register one with its papers.</p>
+        </section>
+
+        <section class="panel" id="host-panel" hidden>
+          <div class="panel-head">
+            <h2>My parking slots</h2>
+            <a class="btn btn-primary btn-sm" href="members/member_2/host-slots.html#/new">+ Add slot</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>SLOT ID</th><th>AREA</th><th>ROAD</th><th>HOUSE / BUILDING</th><th>FLOOR</th><th>TYPE</th><th>STATUS</th></tr>
+              </thead>
+              <tbody id="slot-rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="slot-empty" hidden>No slots yet. Use “+ Add slot” to add your first one.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="core/api.js"></script>
+  <script src="profile.js?v=2"></script>
+</body>
+</html>

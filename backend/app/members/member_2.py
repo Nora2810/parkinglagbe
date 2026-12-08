@@ -134,6 +134,9 @@ def ensure_member_2_schema() -> None:
             cursor.execute("ALTER TABLE slots ADD COLUMN road_no VARCHAR(30) NULL")
         if "building_name" not in existing:
             cursor.execute("ALTER TABLE slots ADD COLUMN building_name VARCHAR(120) NULL")
+        if "host_id" not in existing:  # the host who added the slot (shown on their profile)
+            cursor.execute("ALTER TABLE slots ADD COLUMN host_id INT NULL")
+            cursor.execute("CREATE INDEX ix_slots_host ON slots (host_id)")
         # Areas saved without coordinates get them from the Dhaka list if known.
         cursor.execute("SELECT id, name FROM parking_areas WHERE latitude IS NULL OR longitude IS NULL")
         for area_id, name in cursor.fetchall():
@@ -555,10 +558,11 @@ def create_slot(payload: SlotIn, host: CurrentHost):
                 now = utcnow()
                 cursor.execute("""
                     INSERT INTO slots (code, area_id, floor, slot_type, status, road_no,
-                                       building_name, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                       building_name, host_id, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """, (code, area["id"], payload.floor, payload.slot_type.value,
-                      payload.status.value, payload.road_no, payload.building_name, now, now))
+                      payload.status.value, payload.road_no, payload.building_name,
+                      host["id"], now, now))
                 slot_id = cursor.lastrowid
                 db.commit()
                 break
