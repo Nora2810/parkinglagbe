@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Users | ParkingLagbe Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name">ParkingLagbe? Admin</span>
+    </a>
+    <nav class="nav" aria-label="Admin pages">
+      <a href="vehicle-requests.html">Vehicle approvals</a>
+      <a href="users.html" aria-current="page">Users</a>
+    </nav>
+    <div class="account">
+      <span id="signed-in-user">Checking account…</span>
+      <button class="btn btn-ghost" id="logout-button" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <p class="eyebrow">SYSTEM ADMIN</p>
+      <h1>Drivers, hosts and attendants.<br><span>Every account and its details.</span></h1>
+    </section>
+
+    <div class="toolbar">
+      <div class="seg" id="role-filter" role="radiogroup" aria-label="Role"></div>
+      <input class="search" id="search" type="search" maxlength="100"
+        placeholder="Search name, email, phone or NID" aria-label="Search users">
+    </div>
+
+    <p class="message" id="message" role="alert"></p>
+
+    <div class="users-layout">
+      <section class="panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>NAME</th><th>ROLE</th><th>PHONE</th><th>NID NO.</th><th>VEHICLES</th><th>JOINED</th></tr>
+            </thead>
+            <tbody id="user-rows"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="empty" hidden>No users match.</p>
+      </section>
+
+      <section class="panel" id="detail" aria-live="polite">
+        <p class="muted">Select a user to see all of their details.</p>
+      </section>
+    </div>
+  </main>
+
+  <script src="../core/api.js"></script>
+  <script src="admin.js"></script>
+  <script src="users.js"></script>
+</body>
+</html>

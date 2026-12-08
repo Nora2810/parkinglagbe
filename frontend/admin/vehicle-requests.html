@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vehicle Approvals | ParkingLagbe Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name">ParkingLagbe? Admin</span>
+    </a>
+    <nav class="nav" aria-label="Admin pages">
+      <a href="vehicle-requests.html" aria-current="page">Vehicle approvals</a>
+      <a href="users.html">Users</a>
+    </nav>
+    <div class="account">
+      <span id="signed-in-user">Checking account…</span>
+      <button class="btn btn-ghost" id="logout-button" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <p class="eyebrow">SYSTEM ADMIN</p>
+      <h1>Vehicle approvals.<br><span>Check the papers, then approve or reject.</span></h1>
+    </section>
+
+    <div class="toolbar">
+      <div class="seg" id="status-filter" role="radiogroup" aria-label="Request status"></div>
+    </div>
+
+    <p class="message" id="message" role="alert"></p>
+    <ul class="request-list" id="request-list" aria-live="polite"></ul>
+    <p class="empty" id="empty" hidden></p>
+  </main>
+
+  <script src="../core/api.js"></script>
+  <script src="admin.js"></script>
+  <script src="vehicle-requests.js"></script>
+</body>
+</html>

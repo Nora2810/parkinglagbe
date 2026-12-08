@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from backend.app.database import (
-    create_user, get_db, get_session_user, get_user_by_email,
+    create_user, get_db, get_session_user, get_user_by_email, get_user_by_nid,
     revoke_auth_session, store_auth_session, utcnow,
 )
 from backend.app.security import hash_password, verify_password
@@ -25,7 +26,19 @@ class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     email: EmailStr
     phone: str = Field(min_length=7, max_length=30)
+    nid_no: str = Field(min_length=10, max_length=40)
     password: str = Field(min_length=10, max_length=72)
+    # Self sign-up is limited to drivers and hosts; attendants/admins are never self-created.
+    role: Literal["driver", "host"] = "driver"
+
+    @field_validator("nid_no")
+    @classmethod
+    def clean_nid(cls, value: str) -> str:
+        # Bangladesh NIDs are 10 (smart card), 13 or 17 digits; spaces/dashes are dropped.
+        digits = re.sub(r"[\s-]", "", value)
+        if not digits.isdigit() or len(digits) not in (10, 13, 17):
+            raise ValueError("NID number must be 10, 13 or 17 digits.")
+        return digits
 
 
 class LoginRequest(BaseModel):
@@ -89,12 +102,15 @@ def register(payload: RegisterRequest, request: Request, response: Response) -> 
     try:
         if get_user_by_email(db, email):
             raise HTTPException(status_code=409, detail="An account with this email already exists.")
+        if get_user_by_nid(db, payload.nid_no):
+            raise HTTPException(status_code=409, detail="An account with this NID number already exists.")
         user_id = create_user(
             db, full_name=full_name, email=email,
             phone=phone, password_hash=hash_password(payload.password),
+            role=payload.role, nid_no=payload.nid_no,
         )
         user = {"id": user_id, "full_name": full_name, "email": email,
-                "phone": phone, "role": "driver"}
+                "phone": phone, "role": payload.role}
         _new_session(db, response, user_id, request)
         db.commit()
         return {"user": user}
@@ -105,7 +121,8 @@ def register(payload: RegisterRequest, request: Request, response: Response) -> 
         db.rollback()
         # Duplicate email races are caught by the unique index too.
         if getattr(exc, "errno", None) == 1062:
-            raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
+            what = "NID number" if "nid" in str(exc).lower() else "email"
+            raise HTTPException(status_code=409, detail=f"An account with this {what} already exists.") from exc
         raise
     finally:
         db.close()

@@ -1,0 +1,481 @@
+"""System admin: vehicle approval and the user directory.
+
+Driver side (signed-in driver)
+    POST   /api/v1/vehicle-requests         send a vehicle for approval (plate, type,
+                                            driving licence no, driver photo, vehicle papers)
+    GET    /api/v1/vehicle-requests/mine    my requests that are pending or rejected
+    DELETE /api/v1/vehicle-requests/{id}    withdraw a pending or rejected request
+
+Admin side (role "admin")
+    GET    /api/v1/admin/vehicle-requests            requests, filtered by status
+    POST   /api/v1/admin/vehicle-requests/{id}/approve
+    POST   /api/v1/admin/vehicle-requests/{id}/reject   (a reason is required)
+    GET    /api/v1/admin/vehicle-requests/{id}/files/{photo|papers}
+    GET    /api/v1/admin/users                       every driver, host and attendant
+    GET    /api/v1/admin/users/{id}                  one user with their vehicles and papers
+
+A vehicle row now has approval_status: pending -> approved | rejected. Only
+approved vehicles appear under "My vehicles" and can be booked (Member 1 and
+Member 3 check this). Vehicles that existed before this feature are approved.
+
+Uploaded files are kept in backend/uploads/vehicle_documents/ under random
+names. That folder is not served as a static site: files are only readable
+through the admin endpoint above. Password hashes are never returned.
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from backend.app.database import get_db, utcnow
+from backend.app.members.common_auth import CurrentDriver, require_roles
+from backend.app.members.member_1 import as_utc, clean_plate, plate_key
+from backend.app.members.member_3 import SlotType
+
+requests_router = APIRouter(prefix="/api/v1/vehicle-requests", tags=["vehicle approval"])
+admin_router = APIRouter(prefix="/api/v1/admin", tags=["system admin"])
+
+CurrentAdmin = Annotated[dict, Depends(require_roles("admin"))]
+
+UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads" / "vehicle_documents"
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+DUPLICATE_KEY = 1062
+
+# File signatures we accept; the extension and stored type come from the bytes,
+# never from the browser's claimed content type or file name.
+_SIGNATURES = (
+    (b"\xff\xd8\xff", ".jpg", "image/jpeg"),
+    (b"\x89PNG\r\n\x1a\n", ".png", "image/png"),
+    (b"%PDF-", ".pdf", "application/pdf"),
+)
+PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp"}
+PAPERS_TYPES = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
+
+
+# ---------------------------------------------------------------------------
+# Schema (idempotent; called on startup after Member 1's vehicles table exists)
+# ---------------------------------------------------------------------------
+
+_VEHICLE_COLUMNS = (
+    ("approval_status", "VARCHAR(10) NOT NULL DEFAULT 'approved'"),
+    ("review_note", "VARCHAR(255) NULL"),
+    ("reviewed_at", "DATETIME NULL"),
+    ("reviewed_by", "INT NULL"),
+)
+
+
+def ensure_admin_schema() -> None:
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        for column, definition in _VEHICLE_COLUMNS:
+            cursor.execute("""SELECT COUNT(*) FROM information_schema.columns
+                              WHERE table_schema = DATABASE() AND table_name = 'vehicles'
+                                AND column_name = %s""", (column,))
+            if not cursor.fetchone()[0]:
+                # Column names come from the fixed tuple above, never from input.
+                cursor.execute(f"ALTER TABLE vehicles ADD COLUMN {column} {definition}")
+        cursor.execute("""CREATE TABLE IF NOT EXISTS vehicle_documents (
+            vehicle_id INT PRIMARY KEY, license_no VARCHAR(30) NOT NULL,
+            photo_file VARCHAR(80) NOT NULL, photo_type VARCHAR(40) NOT NULL,
+            papers_file VARCHAR(80) NOT NULL, papers_type VARCHAR(40) NOT NULL,
+            submitted_at DATETIME NOT NULL,
+            FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE CASCADE)""")
+        db.commit()
+    finally:
+        cursor.close()
+        db.close()
+
+
+# ---------------------------------------------------------------------------
+# Pure helpers (unit tested)
+# ---------------------------------------------------------------------------
+
+
+def clean_license(raw: str) -> str:
+    """Driving licence number: upper case, 5-30 letters/digits, '-' or '/' allowed."""
+    value = "".join(str(raw).upper().split())
+    if not 5 <= len(value) <= 30 or not all(ch.isascii() and (ch.isalnum() or ch in "-/")
+                                            for ch in value):
+        raise ValueError("Enter a valid driving licence number (5-30 letters and digits).")
+    if sum(ch.isdigit() for ch in value) < 3:
+        raise ValueError("Enter a valid driving licence number (5-30 letters and digits).")
+    return value
+
+
+def sniff_file_type(head: bytes) -> tuple[str, str] | None:
+    """(extension, media type) from the file's first bytes, or None if not allowed."""
+    for signature, extension, media_type in _SIGNATURES:
+        if head.startswith(signature):
+            return extension, media_type
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Upload handling
+# ---------------------------------------------------------------------------
+
+
+async def _read_upload(upload: UploadFile, label: str, allowed: set[str]) -> tuple[bytes, str, str]:
+    data = await upload.read(MAX_UPLOAD_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=422, detail=f"Attach the {label}.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"The {label} must be 5 MB or smaller.")
+    sniffed = sniff_file_type(data[:16])
+    if sniffed is None or sniffed[1] not in allowed:
+        kinds = "JPG, PNG or WEBP" if "application/pdf" not in allowed else "JPG, PNG, WEBP or PDF"
+        raise HTTPException(status_code=415, detail=f"The {label} must be a {kinds} file.")
+    return data, sniffed[0], sniffed[1]
+
+
+def _save(data: bytes, extension: str) -> str:
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"{uuid.uuid4().hex}{extension}"
+    (UPLOAD_DIR / name).write_bytes(data)
+    return name
+
+
+def _remove_files(*names: str | None) -> None:
+    for name in names:
+        if name:
+            try:
+                (UPLOAD_DIR / name).unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _stored_path(name: str) -> Path:
+    path = (UPLOAD_DIR / name).resolve()
+    if path.parent != UPLOAD_DIR.resolve() or not path.is_file():
+        raise HTTPException(status_code=404, detail="File not found.")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# Driver: send / view / withdraw requests
+# ---------------------------------------------------------------------------
+
+
+class VehicleRequestOut(BaseModel):
+    id: int
+    plate: str
+    vehicle_type: str
+    status: str
+    license_no: str | None = None
+    review_note: str | None = None
+    submitted_at: datetime | None = None
+    reviewed_at: datetime | None = None
+
+
+def _request_out(row: dict) -> VehicleRequestOut:
+    return VehicleRequestOut(
+        id=row["id"], plate=row["plate"], vehicle_type=row["vehicle_type"],
+        status=row["approval_status"], license_no=row.get("license_no"),
+        review_note=row.get("review_note"),
+        submitted_at=as_utc(row.get("submitted_at") or row.get("created_at")),
+        reviewed_at=as_utc(row.get("reviewed_at")),
+    )
+
+
+@requests_router.post("", response_model=VehicleRequestOut, status_code=201)
+async def send_vehicle_request(
+    user: CurrentDriver,
+    plate: Annotated[str, Form()],
+    vehicle_type: Annotated[SlotType, Form()],
+    license_no: Annotated[str, Form()],
+    driver_photo: Annotated[UploadFile, File()],
+    papers: Annotated[UploadFile, File()],
+) -> VehicleRequestOut:
+    try:
+        plate = clean_plate(plate)
+        license_no = clean_license(license_no)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    photo = await _read_upload(driver_photo, "driver photo", PHOTO_TYPES)
+    paper = await _read_upload(papers, "vehicle papers", PAPERS_TYPES)
+    key = plate_key(plate)
+
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    new_files: list[str] = []
+    old_files: tuple[str | None, str | None] = (None, None)
+    try:
+        cursor.execute("""SELECT v.id, v.user_id, v.approval_status, d.photo_file, d.papers_file
+                          FROM vehicles v LEFT JOIN vehicle_documents d ON d.vehicle_id = v.id
+                          WHERE v.plate_key = %s FOR UPDATE""", (key,))
+        existing = cursor.fetchone()
+        if existing and existing["user_id"] != user["id"]:
+            raise HTTPException(status_code=409,
+                                detail="This plate number is already registered to another account.")
+        if existing and existing["approval_status"] == "approved":
+            raise HTTPException(status_code=409, detail="You have already registered this vehicle.")
+        if existing and existing["approval_status"] == "pending":
+            raise HTTPException(status_code=409, detail=(
+                "This vehicle is already waiting for the admin's approval. "
+                "Withdraw that request first if you need to change it."))
+
+        new_files = [_save(photo[0], photo[1]), _save(paper[0], paper[1])]
+        now = utcnow()
+        if existing:  # a rejected request for this plate: send it again with new papers
+            vehicle_id = existing["id"]
+            old_files = (existing["photo_file"], existing["papers_file"])
+            cursor.execute("""UPDATE vehicles SET plate = %s, vehicle_type = %s,
+                                  approval_status = 'pending', review_note = NULL,
+                                  reviewed_at = NULL, reviewed_by = NULL, updated_at = %s
+                              WHERE id = %s""", (plate, vehicle_type.value, now, vehicle_id))
+            cursor.execute("DELETE FROM vehicle_documents WHERE vehicle_id = %s", (vehicle_id,))
+        else:
+            try:
+                cursor.execute("""INSERT INTO vehicles
+                                  (user_id, plate, plate_key, vehicle_type, approval_status,
+                                   created_at, updated_at)
+                                  VALUES (%s, %s, %s, %s, 'pending', %s, %s)""",
+                               (user["id"], plate, key, vehicle_type.value, now, now))
+            except Exception as exc:  # the same plate sent twice at once
+                if getattr(exc, "errno", None) == DUPLICATE_KEY:
+                    raise HTTPException(status_code=409,
+                                        detail="This plate number is already registered.") from exc
+                raise
+            vehicle_id = cursor.lastrowid
+        cursor.execute("""INSERT INTO vehicle_documents
+                          (vehicle_id, license_no, photo_file, photo_type,
+                           papers_file, papers_type, submitted_at)
+                          VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                       (vehicle_id, license_no, new_files[0], photo[2], new_files[1], paper[2], now))
+        db.commit()
+    except Exception:
+        db.rollback()
+        _remove_files(*new_files)
+        raise
+    finally:
+        cursor.close()
+        db.close()
+    _remove_files(*old_files)
+    return VehicleRequestOut(id=vehicle_id, plate=plate, vehicle_type=vehicle_type.value,
+                             status="pending", license_no=license_no, submitted_at=as_utc(now))
+
+
+@requests_router.get("/mine")
+def my_vehicle_requests(user: CurrentDriver) -> dict:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT v.id, v.plate, v.vehicle_type, v.approval_status, v.review_note,
+                                 v.reviewed_at, v.created_at, d.license_no, d.submitted_at
+                          FROM vehicles v LEFT JOIN vehicle_documents d ON d.vehicle_id = v.id
+                          WHERE v.user_id = %s AND v.approval_status IN ('pending', 'rejected')
+                          ORDER BY v.updated_at DESC, v.id DESC""", (user["id"],))
+        return {"requests": [_request_out(row) for row in cursor.fetchall()]}
+    finally:
+        cursor.close()
+        db.close()
+
+
+@requests_router.delete("/{vehicle_id}", status_code=204)
+def withdraw_vehicle_request(vehicle_id: int, user: CurrentDriver) -> Response:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT v.approval_status, d.photo_file, d.papers_file
+                          FROM vehicles v LEFT JOIN vehicle_documents d ON d.vehicle_id = v.id
+                          WHERE v.id = %s AND v.user_id = %s FOR UPDATE""", (vehicle_id, user["id"]))
+        row = cursor.fetchone()
+        if row is None or row["approval_status"] == "approved":
+            raise HTTPException(status_code=404, detail="Request not found.")
+        cursor.execute("DELETE FROM vehicles WHERE id = %s", (vehicle_id,))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()
+    _remove_files(row["photo_file"], row["papers_file"])
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Admin: review vehicle requests
+# ---------------------------------------------------------------------------
+
+_REQUEST_SELECT = """
+    SELECT v.id, v.plate, v.vehicle_type, v.approval_status, v.review_note, v.reviewed_at,
+           v.created_at, d.license_no, d.submitted_at, d.photo_file IS NOT NULL AS has_documents,
+           u.id AS driver_id, u.full_name, u.email, u.phone, u.nid_no,
+           r.full_name AS reviewer
+    FROM vehicles v
+    JOIN users u ON u.id = v.user_id
+    LEFT JOIN vehicle_documents d ON d.vehicle_id = v.id
+    LEFT JOIN users r ON r.id = v.reviewed_by
+"""
+
+
+def _admin_request(row: dict) -> dict:
+    out = _request_out(row).model_dump()
+    out["has_documents"] = bool(row["has_documents"])
+    out["reviewed_by"] = row.get("reviewer")
+    out["driver"] = {"id": row["driver_id"], "full_name": row["full_name"], "email": row["email"],
+                     "phone": row["phone"], "nid_no": row["nid_no"]}
+    return out
+
+
+@admin_router.get("/vehicle-requests")
+def list_vehicle_requests(
+    _: CurrentAdmin,
+    status: Literal["pending", "approved", "rejected", "all"] = "pending",
+) -> dict:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        where, params = ("", ()) if status == "all" else (" WHERE v.approval_status = %s", (status,))
+        cursor.execute(_REQUEST_SELECT + where +
+                       " ORDER BY COALESCE(d.submitted_at, v.created_at) DESC, v.id DESC", params)
+        rows = [_admin_request(row) for row in cursor.fetchall()]
+        cursor.execute("SELECT approval_status, COUNT(*) AS n FROM vehicles GROUP BY approval_status")
+        counts = {row["approval_status"]: int(row["n"]) for row in cursor.fetchall()}
+        return {"requests": rows, "counts": {k: counts.get(k, 0)
+                                             for k in ("pending", "approved", "rejected")}}
+    finally:
+        cursor.close()
+        db.close()
+
+
+class RejectIn(BaseModel):
+    note: str = Field(min_length=3, max_length=255)
+
+
+def _review(vehicle_id: int, admin: dict, status: str, note: str | None) -> dict:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT approval_status FROM vehicles WHERE id = %s FOR UPDATE", (vehicle_id,))
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Vehicle request not found.")
+        if row["approval_status"] != "pending":
+            raise HTTPException(status_code=409,
+                                detail=f"This request was already {row['approval_status']}.")
+        now = utcnow()
+        cursor.execute("""UPDATE vehicles SET approval_status = %s, review_note = %s,
+                              reviewed_at = %s, reviewed_by = %s, updated_at = %s
+                          WHERE id = %s""", (status, note, now, admin["id"], now, vehicle_id))
+        db.commit()
+        cursor.execute(_REQUEST_SELECT + " WHERE v.id = %s", (vehicle_id,))
+        return _admin_request(cursor.fetchone())
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()
+
+
+@admin_router.post("/vehicle-requests/{vehicle_id}/approve")
+def approve_vehicle(vehicle_id: int, admin: CurrentAdmin) -> dict:
+    return _review(vehicle_id, admin, "approved", None)
+
+
+@admin_router.post("/vehicle-requests/{vehicle_id}/reject")
+def reject_vehicle(vehicle_id: int, payload: RejectIn, admin: CurrentAdmin) -> dict:
+    return _review(vehicle_id, admin, "rejected", payload.note.strip())
+
+
+@admin_router.get("/vehicle-requests/{vehicle_id}/files/{kind}")
+def vehicle_request_file(vehicle_id: int, kind: Literal["photo", "papers"],
+                         _: CurrentAdmin) -> FileResponse:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT photo_file, photo_type, papers_file, papers_type
+                          FROM vehicle_documents WHERE vehicle_id = %s""", (vehicle_id,))
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+        db.close()
+    if row is None:
+        raise HTTPException(status_code=404, detail="No documents for this vehicle.")
+    name, media_type = row[f"{kind}_file"], row[f"{kind}_type"]
+    return FileResponse(_stored_path(name), media_type=media_type,
+                        headers={"Cache-Control": "private, no-store",
+                                 "X-Content-Type-Options": "nosniff",
+                                 "Content-Disposition": f'inline; filename="{kind}{os.path.splitext(name)[1]}"'})
+
+
+# ---------------------------------------------------------------------------
+# Admin: user directory (drivers, hosts, attendants)
+# ---------------------------------------------------------------------------
+
+_USER_FIELDS = "u.id, u.full_name, u.email, u.phone, u.nid_no, u.account_role AS role, u.is_active, u.created_at"
+
+
+def _user_out(row: dict) -> dict:
+    return {"id": row["id"], "full_name": row["full_name"], "email": row["email"],
+            "phone": row["phone"], "nid_no": row["nid_no"], "role": row["role"],
+            "is_active": bool(row["is_active"]), "created_at": as_utc(row["created_at"])}
+
+
+@admin_router.get("/users")
+def list_users(
+    _: CurrentAdmin,
+    role: Literal["all", "driver", "host", "attendant", "admin"] = "all",
+    q: Annotated[str, Query(max_length=100)] = "",
+) -> dict:
+    clauses, params = [], []
+    if role != "all":
+        clauses.append("u.account_role = %s")
+        params.append(role)
+    if q.strip():
+        like = f"%{q.strip()}%"
+        clauses.append("(u.full_name LIKE %s OR u.email LIKE %s OR u.phone LIKE %s OR u.nid_no LIKE %s)")
+        params += [like, like, like, like]
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute(f"""SELECT {_USER_FIELDS},
+                                  SUM(v.approval_status = 'approved') AS approved_vehicles,
+                                  SUM(v.approval_status = 'pending') AS pending_vehicles
+                           FROM users u LEFT JOIN vehicles v ON v.user_id = u.id{where}
+                           GROUP BY u.id ORDER BY u.account_role, u.full_name, u.id""", params)
+        users = []
+        for row in cursor.fetchall():
+            item = _user_out(row)
+            item["approved_vehicles"] = int(row["approved_vehicles"] or 0)
+            item["pending_vehicles"] = int(row["pending_vehicles"] or 0)
+            users.append(item)
+        cursor.execute("SELECT account_role, COUNT(*) AS n FROM users GROUP BY account_role")
+        counts = {row["account_role"]: int(row["n"]) for row in cursor.fetchall()}
+        return {"users": users, "counts": counts}
+    finally:
+        cursor.close()
+        db.close()
+
+
+@admin_router.get("/users/{user_id}")
+def user_detail(user_id: int, _: CurrentAdmin) -> dict:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute(f"SELECT {_USER_FIELDS} FROM users u WHERE u.id = %s", (user_id,))
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        user = _user_out(row)
+        cursor.execute(_REQUEST_SELECT + " WHERE v.user_id = %s ORDER BY v.created_at, v.id",
+                       (user_id,))
+        user["vehicles"] = [_admin_request(item) for item in cursor.fetchall()]
+        return {"user": user}
+    finally:
+        cursor.close()
+        db.close()

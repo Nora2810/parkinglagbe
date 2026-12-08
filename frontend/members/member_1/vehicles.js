@@ -8,7 +8,49 @@
 
   const form = $("vehicle-form");
   const message = $("form-message");
-  const state = { type: "Car", editingId: null, vehicles: [] };
+  const state = { type: "Car", editingId: null, vehicles: [], requests: [] };
+  const success = $("form-success");
+  const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "");
+
+  /* Multipart upload: Member1.api() always sends JSON, so call the shared helper directly. */
+  async function sendForm(path, formData) {
+    let response;
+    try {
+      response = await ParkingLagbeAPI.request(path, { method: "POST", body: formData, cache: "no-store" });
+    } catch {
+      throw new Error("Cannot reach the server. Is the API running?");
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = data.detail;
+      throw new Error(Array.isArray(detail)
+        ? detail.map((d) => (d.msg || "Invalid value").replace(/^Value error, /, "")).join(" ")
+        : (typeof detail === "string" ? detail : `Request failed (${response.status})`));
+    }
+    return data;
+  }
+
+  function renderRequests() {
+    $("requests-panel").hidden = state.requests.length === 0;
+    $("request-count").textContent = state.requests.length
+      ? `${state.requests.length} request${state.requests.length === 1 ? "" : "s"}` : "";
+    $("request-list").innerHTML = state.requests.map((r) => {
+      const rejected = r.status === "rejected";
+      return `
+      <li class="vehicle">
+        <div class="vehicle-meta">
+          <span class="plate">${esc(r.plate)}</span>
+          <span><span class="pill">${esc(r.vehicle_type)}</span>
+            <span class="pill ${rejected ? "is-rejected" : "is-pending"}">${rejected ? "Rejected" : "Waiting for approval"}</span></span>
+          <span class="muted">Sent ${esc(when(r.submitted_at))}${r.license_no ? ` · Licence ${esc(r.license_no)}` : ""}</span>
+          ${rejected ? `<p class="review-note">Reason: ${esc(r.review_note || "not given")}. Fix it and send this plate again with the form.</p>` : ""}
+        </div>
+        <div class="vehicle-actions">
+          <button class="btn btn-sm btn-danger" type="button" data-withdraw="${r.id}">${rejected ? "Remove" : "Withdraw"}</button>
+        </div>
+      </li>`;
+    }).join("");
+  }
 
   function renderTypes() {
     $("types").innerHTML = TYPES.map((t) => `
@@ -42,8 +84,13 @@
   }
 
   async function load() {
-    state.vehicles = (await api("/api/v1/vehicles")).vehicles;
+    const [vehicles, requests] = await Promise.all([
+      api("/api/v1/vehicles"), api("/api/v1/vehicle-requests/mine"),
+    ]);
+    state.vehicles = vehicles.vehicles;
+    state.requests = requests.requests;
     renderList();
+    renderRequests();
   }
 
   function startEdit(vehicle) {
@@ -53,7 +100,9 @@
     $("form-title").textContent = "Edit vehicle";
     $("save").textContent = "Save changes";
     $("cancel-edit").hidden = false;
+    $("papers-fields").hidden = true;
     message.textContent = "";
+    success.hidden = true;
     renderTypes();
     renderList();
     $("plate").focus();
@@ -63,8 +112,12 @@
     state.editingId = null;
     $("plate").value = "";
     $("form-title").textContent = "Add a vehicle";
-    $("save").textContent = "Register vehicle";
+    $("save").textContent = "Send for approval";
     $("cancel-edit").hidden = true;
+    $("papers-fields").hidden = false;
+    $("license").value = "";
+    $("driver-photo").value = "";
+    $("papers").value = "";
     renderList();
   }
   $("cancel-edit").addEventListener("click", () => { message.textContent = ""; resetForm(); });
@@ -72,22 +125,58 @@
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     message.textContent = "";
+    success.hidden = true;
     const plate = $("plate").value.trim();
     if (plate.length < 2) { message.textContent = "Enter the vehicle's plate number."; $("plate").focus(); return; }
     const editing = state.editingId !== null;
+    const photo = $("driver-photo").files[0];
+    const papers = $("papers").files[0];
+    if (!editing) {
+      const missing = $("license").value.trim().length < 5 ? ["license", "Enter your driving licence number."]
+        : !photo ? ["driver-photo", "Attach a photo of yourself."]
+          : !papers ? ["papers", "Attach the vehicle's papers."] : null;
+      if (missing) { message.textContent = missing[1]; $(missing[0]).focus(); return; }
+      const tooBig = [photo, papers].find((file) => file.size > 5 * 1024 * 1024);
+      if (tooBig) { message.textContent = `${tooBig.name} is larger than 5 MB.`; return; }
+    }
     const button = $("save");
     button.disabled = true;
     try {
-      await api(editing ? `/api/v1/vehicles/${state.editingId}` : "/api/v1/vehicles", {
-        method: editing ? "PUT" : "POST",
-        body: JSON.stringify({ plate, vehicle_type: state.type }),
-      });
+      if (editing) {
+        await api(`/api/v1/vehicles/${state.editingId}`, {
+          method: "PUT", body: JSON.stringify({ plate, vehicle_type: state.type }),
+        });
+      } else {
+        const form = new FormData();
+        form.append("plate", plate);
+        form.append("vehicle_type", state.type);
+        form.append("license_no", $("license").value.trim());
+        form.append("driver_photo", photo);
+        form.append("papers", papers);
+        await sendForm("/api/v1/vehicle-requests", form);
+        success.textContent = `${plate.toUpperCase()} was sent to the system admin. You can book with it once it is approved.`;
+        success.hidden = false;
+      }
       resetForm();
       await load();
     } catch (error) {
       message.textContent = error.message;
     } finally {
       button.disabled = false;
+    }
+  });
+
+  $("request-list").addEventListener("click", async (e) => {
+    const id = e.target.closest("[data-withdraw]")?.dataset.withdraw;
+    if (!id) return;
+    const request = state.requests.find((r) => r.id === Number(id));
+    if (!window.confirm(`Withdraw the request for ${request.plate}? Its papers will be deleted.`)) return;
+    message.textContent = "";
+    try {
+      await api(`/api/v1/vehicle-requests/${request.id}`, { method: "DELETE" });
+      await load();
+    } catch (error) {
+      message.textContent = error.message;
     }
   });
 

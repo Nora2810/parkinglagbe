@@ -99,6 +99,7 @@ uvicorn backend.app.main:app --reload --reload-dir backend
 
 | Role   | Login                                                          |
 | ------ | -------------------------------------------------------------- |
+| Admin  | `admin@parkinglagbe.com` / `Admin@12345` (system admin, created by `seed.py`, development only) |
 | Host   | `host@parkinglagbe.com` / `Host@12345` (created by `seed.py`, development only) |
 | Driver | Sign up on the app (**Create a driver account**); passwords need 10+ characters |
 

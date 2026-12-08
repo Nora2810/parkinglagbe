@@ -3,7 +3,6 @@
 (() => {
   "use strict";
 
-  const TYPES = ["Car", "Bike", "Electric", "Handicap"];
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -13,7 +12,7 @@
   const message = $("form-message");
   const resultEmpty = $("result-empty");
   const resultBody = $("result-body");
-  const state = { type: "Car", lastRequest: null, preview: null, selectedId: null };
+  const state = { vehicles: [], lastRequest: null, preview: null, selectedId: null };
 
   async function api(path, options = {}) {
     let response;
@@ -41,16 +40,24 @@
 
   /* ------------------------------------------------------------- form setup */
 
-  function renderTypes() {
-    $("types").innerHTML = TYPES.map((t) => `
-      <button type="button" role="radio" data-type="${t}" aria-checked="${t === state.type}"
-        class="${t === state.type ? "is-on" : ""}">${t}</button>`).join("");
+  // The driver books with one of their own admin-approved vehicles; its type
+  // decides which slots are searched.
+  async function loadVehicles() {
+    const select = $("vehicle");
+    const data = await api("/api/v1/vehicles");
+    state.vehicles = data.vehicles || [];
+    select.disabled = state.vehicles.length === 0;
+    select.innerHTML = state.vehicles.length
+      ? state.vehicles.map((v) => `<option value="${v.id}">${esc(v.plate)} · ${esc(v.vehicle_type)}</option>`).join("")
+      : '<option value="">No approved vehicles yet</option>';
+    if (!state.vehicles.length) {
+      $("vehicle-hint").innerHTML = 'You need a vehicle approved by the admin first. <a href="../member_1/vehicles.html">Add one under My vehicles</a>.';
+    }
   }
-  $("types").addEventListener("click", (e) => {
-    const button = e.target.closest("[data-type]");
-    if (!button) return;
-    state.type = button.dataset.type;
-    renderTypes();
+  const chosenVehicle = () => state.vehicles.find((v) => String(v.id) === $("vehicle").value);
+  $("vehicle").addEventListener("change", () => {
+    // A different vehicle may need a different slot type: search again.
+    if (state.preview) { state.preview = null; state.selectedId = null; resultBody.hidden = true; resultEmpty.hidden = false; }
   });
 
   function defaultWindow() {
@@ -78,13 +85,15 @@
     const start = new Date(`${date}T${$("start").value}`);
     const end = new Date(`${date}T${$("end").value}`);
     const place = $("location").value.trim();
+    const vehicle = chosenVehicle();
+    if (!vehicle) { $("vehicle").focus(); throw new Error("Choose one of your approved vehicles. Add one under My vehicles."); }
     if (place.length < 2) { $("location").focus(); throw new Error("Type a preferred location, e.g. Dhanmondi."); }
     if (!date || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw new Error("Choose a date, start and end time.");
     if (end.getTime() === start.getTime()) throw new Error("End time must be after the start time.");
     if (end < start) end.setDate(end.getDate() + 1); // e.g. 23:00 → 01:00 ends next day
     if (start <= new Date()) throw new Error("Start time must be in the future.");
     return {
-      location: place, vehicle_type: state.type,
+      location: place, vehicle_type: vehicle.vehicle_type, vehicle_id: vehicle.id,
       start_at: start.toISOString(), end_at: end.toISOString(),
     };
   }
@@ -167,12 +176,10 @@
   });
 
   async function confirmBooking() {
-    const plate = $("plate").value.trim();
-    if (plate.length < 2) { message.textContent = "Enter your vehicle plate to book."; $("plate").focus(); return; }
     const button = $("confirm");
     button.disabled = true;
     message.textContent = "";
-    const body = { ...state.lastRequest, vehicle_plate: plate };
+    const body = { ...state.lastRequest };
     // Picked a slot other than the suggested nearest one: book exactly that slot.
     if (state.selectedId && state.selectedId !== state.preview?.slot.id) body.slot_id = state.selectedId;
     try {
@@ -232,9 +239,8 @@
       await ParkingLagbeAPI.request("/api/v1/auth/logout", { method: "POST" });
       location.assign("../../index.html");
     });
-    renderTypes();
     defaultWindow();
-    try { await loadAreas(); } catch (error) { message.textContent = error.message; }
+    try { await Promise.all([loadAreas(), loadVehicles()]); } catch (error) { message.textContent = error.message; }
   }
   start();
 })();

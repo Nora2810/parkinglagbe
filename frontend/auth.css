@@ -29,14 +29,18 @@
   min-height: 100vh;
 }
 
-/* ---------- brand panel ---------- */
+/* ---------- brand panel (sticky: stays in view while the form scrolls) ---------- */
 .auth-aside {
-  position: relative;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;       /* accurate viewport height on browsers that support it */
+  align-self: start;    /* stops the grid from stretching it to the full page height */
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 40px;
-  padding: 40px 48px;
+  justify-content: space-between; /* brand on top, copy pinned to the bottom: no empty strip below */
+  gap: 24px;
+  padding: clamp(32px, 5vh, 56px) 48px;
   overflow: hidden;
   background: radial-gradient(circle at 85% 10%, rgba(217, 255, 90, .16), transparent 45%),
               linear-gradient(160deg, var(--deep-2), var(--deep) 70%);
@@ -75,25 +79,28 @@
   font-weight: 800;
 }
 
-.auth-aside-copy { position: relative; z-index: 1; max-width: 440px; }
-.auth-kicker { margin: 0 0 14px; color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .14em; }
-.auth-aside h2 { margin: 0 0 32px; font-size: clamp(28px, 2.6vw, 38px); line-height: 1.15; letter-spacing: -.02em; }
-.auth-points { display: grid; gap: 22px; margin: 0; padding: 0; list-style: none; }
+.auth-aside-copy { position: relative; z-index: 1; max-width: 600px; }
+.auth-kicker { margin: 0 0 clamp(14px, 2vh, 22px); color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .14em; }
+.auth-aside h2 { margin: 0 0 clamp(28px, 4.5vh, 48px); font-size: clamp(30px, 5.6vh, 54px); line-height: 1.15; letter-spacing: -.02em; }
+.auth-points { display: grid; gap: clamp(20px, 4vh, 40px); margin: 0; padding: 0; list-style: none; }
 .auth-points li { display: flex; gap: 14px; align-items: flex-start; }
 .auth-point-icon {
   flex: none;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: clamp(34px, 4.6vh, 44px);
+  height: clamp(34px, 4.6vh, 44px);
   border-radius: 10px;
   background: rgba(217, 255, 90, .14);
   color: var(--accent);
   font-weight: 800;
 }
-.auth-points strong { display: block; margin-bottom: 3px; font-size: 15px; }
-.auth-points p { margin: 0; color: #b9ccc0; font-size: 14px; line-height: 1.5; }
-.auth-aside-foot { position: relative; z-index: 1; margin: 0; color: #8fa69a; font-size: 12px; }
+.auth-points strong { display: block; margin-bottom: 3px; font-size: clamp(15px, 2vh, 18px); }
+.auth-points p { margin: 0; color: #b9ccc0; font-size: clamp(14px, 1.85vh, 16.5px); line-height: 1.5; }
+
+/* Footer line ("CSE471 · Group 02 · Fall 2026") removed. This rule is only a safety net:
+   also delete <p class="auth-aside-foot">…</p> from the HTML. */
+.auth-aside-foot { display: none; }
 
 /* ---------- form side ---------- */
 .auth-main {
@@ -233,7 +240,32 @@
 }
 .auth-link:hover { text-decoration: underline; }
 
+/* ---------- account type (driver / host) ---------- */
+.auth-role { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding: 0; border: 0; }
+.auth-role legend { margin-bottom: 8px; padding: 0; color: #24372e; font-size: 13px; font-weight: 700; }
+.auth-role-option { position: relative; cursor: pointer; }
+.auth-role-option input { position: absolute; opacity: 0; pointer-events: none; }
+.auth-role-card {
+  display: grid; gap: 4px; height: 100%; padding: 14px 16px;
+  border: 1.5px solid var(--border); border-radius: 14px; background: var(--field);
+  transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.auth-role-card strong { color: var(--ink); font-size: 15px; }
+.auth-role-card small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.auth-role-icon { font-size: 20px; line-height: 1; }
+.auth-role-option:hover .auth-role-card { border-color: #b7c4bb; }
+.auth-role-option input:checked + .auth-role-card {
+  border-color: var(--green); background: #f3faf5; box-shadow: 0 0 0 3px rgba(31, 122, 77, .14);
+}
+.auth-role-option input:focus-visible + .auth-role-card { outline: 3px solid rgba(31, 122, 77, .35); outline-offset: 2px; }
+
 /* ---------- responsive ---------- */
+/* Short windows: tighten the sticky brand panel so its text isn't clipped */
+@media (max-height: 700px) {
+  .auth-aside { padding: 24px 40px; gap: 20px; }
+  .auth-aside h2 { margin-bottom: 20px; }
+  .auth-points { gap: 14px; }
+}
 @media (max-width: 900px) {
   .auth-shell { grid-template-columns: 1fr; }
   .auth-aside { display: none; }
@@ -242,5 +274,6 @@
 }
 @media (max-width: 520px) {
   .auth-row { grid-template-columns: 1fr; }
+  .auth-role { grid-template-columns: 1fr; }
   .auth-header h1 { font-size: 27px; }
 }

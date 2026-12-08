@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="member_1.css">
+  <link rel="stylesheet" href="member_1.css?v=2">
 </head>
 <body>
   <header class="topbar">
@@ -25,9 +25,9 @@
     <section class="hero">
       <p class="eyebrow">VEHICLE REGISTRATION</p>
       <h1>Your vehicles.<br><span>Register once, park anywhere.</span></h1>
-      <p class="lead">Add every vehicle you drive under this account. Each plate number can belong to
-        one account only, so a duplicate is rejected. You can edit or remove a vehicle any time it has
-        no upcoming bookings.</p>
+      <p class="lead">Add every vehicle you drive under this account, with your driving licence, your
+        photo and the vehicle's papers. The system admin checks them, and the vehicle can be booked once
+        it is approved. Each plate number can belong to one account only.</p>
       <a class="crosslink" href="prebook.html">Pre-book a slot →</a>
     </section>
 
@@ -45,26 +45,54 @@
           <div class="seg" id="types" role="radiogroup" aria-label="Vehicle type"></div>
         </div>
 
+        <div id="papers-fields">
+          <label class="field">
+            <span class="lbl">DRIVING LICENCE NO.</span>
+            <input id="license" maxlength="30" placeholder="e.g. DK0123456L00001" autocomplete="off" required>
+          </label>
+          <label class="field">
+            <span class="lbl">YOUR PHOTO</span>
+            <input id="driver-photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+            <span class="muted">A clear photo of your face. JPG, PNG or WEBP, up to 5 MB.</span>
+          </label>
+          <label class="field">
+            <span class="lbl">VEHICLE PAPERS</span>
+            <input id="papers" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>
+            <span class="muted">Registration certificate (blue book): a photo or PDF, up to 5 MB.</span>
+          </label>
+        </div>
+
         <p class="form-message" id="form-message" role="alert"></p>
+        <p class="notice is-success" id="form-success" role="status" hidden></p>
         <div class="actions">
           <button class="btn" id="cancel-edit" type="button" hidden>Cancel</button>
-          <button class="btn btn-primary" id="save" type="submit">Register vehicle</button>
+          <button class="btn btn-primary" id="save" type="submit">Send for approval</button>
         </div>
       </form>
 
-      <section class="panel" aria-live="polite">
-        <div class="panel-head">
-          <h2>Registered vehicles</h2>
-          <span class="muted" id="count"></span>
-        </div>
-        <ul class="vehicle-list" id="vehicle-list"></ul>
-        <p class="empty" id="empty" hidden>No vehicles yet. Add your first one on the left.</p>
-      </section>
+      <div class="stack">
+        <section class="panel" id="requests-panel" aria-live="polite" hidden>
+          <div class="panel-head">
+            <h2>Waiting for the admin</h2>
+            <span class="muted" id="request-count"></span>
+          </div>
+          <ul class="vehicle-list" id="request-list"></ul>
+        </section>
+
+        <section class="panel" aria-live="polite">
+          <div class="panel-head">
+            <h2>Registered vehicles</h2>
+            <span class="muted" id="count"></span>
+          </div>
+          <ul class="vehicle-list" id="vehicle-list"></ul>
+          <p class="empty" id="empty" hidden>No approved vehicles yet. Send your first one on the left.</p>
+        </section>
+      </div>
     </div>
   </main>
 
   <script src="../../core/api.js"></script>
   <script src="shared.js"></script>
-  <script src="vehicles.js"></script>
+  <script src="vehicles.js?v=2"></script>
 </body>
 </html>

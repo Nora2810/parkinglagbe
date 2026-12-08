@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in | ParkingLagbe</title>
-  <meta name="description" content="Sign in or create your ParkingLagbe driver account.">
+  <meta name="description" content="Sign in or create your ParkingLagbe driver or host account.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="core/main.css">
-  <link rel="stylesheet" href="auth.css?v=3">
+  <link rel="stylesheet" href="auth.css?v=4">
 </head>
 <body class="auth-page">
   <div class="auth-shell">
@@ -66,10 +66,29 @@
             <p class="auth-error" data-error-for="password"></p>
           </div>
           <button class="auth-submit" type="submit" data-busy-label="Signing in…">Sign in</button>
-          <p class="auth-footnote">New to ParkingLagbe? <button type="button" class="auth-link" data-mode="register">Create a driver account</button></p>
+          <p class="auth-footnote">New to ParkingLagbe? <button type="button" class="auth-link" data-mode="register">Create an account</button></p>
         </form>
 
         <form id="register-form" class="auth-form" role="tabpanel" aria-labelledby="register-tab" novalidate hidden>
+          <fieldset class="auth-role">
+            <legend>I want to create a</legend>
+            <label class="auth-role-option">
+              <input type="radio" name="role" value="driver" checked>
+              <span class="auth-role-card">
+                <span class="auth-role-icon" aria-hidden="true">🚗</span>
+                <strong>Driver account</strong>
+                <small>Find, book and pay for parking.</small>
+              </span>
+            </label>
+            <label class="auth-role-option">
+              <input type="radio" name="role" value="host">
+              <span class="auth-role-card">
+                <span class="auth-role-icon" aria-hidden="true">🅿</span>
+                <strong>Host account</strong>
+                <small>List and manage your parking slots.</small>
+              </span>
+            </label>
+          </fieldset>
           <div class="auth-field">
             <label for="register-name">Full name</label>
             <input id="register-name" name="full_name" autocomplete="name" minlength="2" maxlength="120" placeholder="Your full name" required>
@@ -88,6 +107,12 @@
             </div>
           </div>
           <div class="auth-field">
+            <label for="register-nid">NID number</label>
+            <input id="register-nid" name="nid_no" inputmode="numeric" autocomplete="off" minlength="10" maxlength="20" placeholder="Enter your NID number" required>
+            <p class="auth-hint">One account per NID.</p>
+            <p class="auth-error" data-error-for="nid_no"></p>
+          </div>
+          <div class="auth-field">
             <label for="register-password">Password</label>
             <div class="auth-password">
               <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" placeholder="At least 10 characters" aria-describedby="password-strength-label" required>
@@ -103,13 +128,12 @@
             <p class="auth-error" data-error-for="confirm_password"></p>
           </div>
           <button class="auth-submit" type="submit" data-busy-label="Creating account…">Create account</button>
-          <p class="auth-footnote">Registering as a driver. Host and attendant accounts are set up by the parking host.</p>
           <p class="auth-footnote">Already have an account? <button type="button" class="auth-link" data-mode="login">Sign in</button></p>
         </form>
       </div>
     </main>
   </div>
   <script src="core/api.js"></script>
-  <script src="auth.js?v=4"></script>
+  <script src="auth.js?v=6"></script>
 </body>
 </html>

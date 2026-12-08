@@ -13,8 +13,8 @@
     try {
       const response = await ParkingLagbeAPI.request("/api/v1/auth/me", { cache: "no-store" });
       if (!response.ok) {
-        document.getElementById("welcome-copy").textContent = "Sign in or create a driver account to continue.";
-        actions.innerHTML = `${link("auth.html?mode=login", "Sign in")}${link("auth.html?mode=register", "Create a driver account")}`;
+        // Not signed in: the sign-in page is the start page.
+        window.location.replace("auth.html?mode=login");
         return;
       }
 
@@ -27,6 +27,9 @@
           + link("members/member_2/auto-assign.html", "Auto-assign the nearest slot")
         : user.role === "host"
           ? link("members/member_2/host-slots.html", "Manage parking slots")
+          : user.role === "admin"
+            ? link("admin/vehicle-requests.html", "Vehicle approvals")
+              + link("admin/users.html", "Drivers, hosts and attendants")
           : `<section class="dashboard-info"><h2>${esc(user.role)} account</h2><p>This account area is not set up yet.</p></section>`;
       actions.innerHTML = `${roleContent}<button class="secondary-button" id="logout-button" type="button">Log out</button>`;
       document.getElementById("logout-button").addEventListener("click", async () => {

@@ -208,7 +208,8 @@ def _vehicle_out(row: dict, counts: dict[str, int]) -> VehicleOut:
 
 def _own_vehicle(cursor, vehicle_id: int, user_id: int) -> dict:
     cursor.execute("""SELECT id, user_id, plate, plate_key, vehicle_type
-                      FROM vehicles WHERE id = %s AND user_id = %s""", (vehicle_id, user_id))
+                      FROM vehicles WHERE id = %s AND user_id = %s
+                        AND approval_status = 'approved'""", (vehicle_id, user_id))
     row = cursor.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Vehicle not found.")
@@ -227,7 +228,8 @@ def list_vehicles(user: CurrentDriver) -> dict:
     cursor = db.cursor(dictionary=True)
     try:
         cursor.execute("""SELECT id, plate, plate_key, vehicle_type FROM vehicles
-                          WHERE user_id = %s ORDER BY created_at, id""", (user["id"],))
+                          WHERE user_id = %s AND approval_status = 'approved'
+                          ORDER BY created_at, id""", (user["id"],))
         rows = list(cursor.fetchall())
         counts = _upcoming_counts(cursor, user["id"])
         return {"vehicles": [_vehicle_out(row, counts) for row in rows]}
@@ -249,8 +251,9 @@ def register_vehicle(payload: VehicleIn, user: CurrentDriver) -> VehicleOut:
         now = utcnow()
         try:
             cursor.execute("""INSERT INTO vehicles
-                              (user_id, plate, plate_key, vehicle_type, created_at, updated_at)
-                              VALUES (%s, %s, %s, %s, %s, %s)""",
+                              (user_id, plate, plate_key, vehicle_type, approval_status,
+                               created_at, updated_at)
+                              VALUES (%s, %s, %s, %s, 'pending', %s, %s)""",
                            (user["id"], payload.plate, key, payload.vehicle_type.value, now, now))
         except Exception as exc:  # two drivers registering the same plate at once
             if getattr(exc, "errno", None) == DUPLICATE_KEY:
@@ -277,6 +280,10 @@ def edit_vehicle(vehicle_id: int, payload: VehicleIn, user: CurrentDriver) -> Ve
         counts = _upcoming_counts(cursor, user["id"])
         identity_changed = (key != vehicle["plate_key"]
                             or payload.vehicle_type.value != vehicle["vehicle_type"])
+        if identity_changed:
+            raise HTTPException(status_code=409, detail=(
+                "An approved vehicle's plate number and type cannot be changed. Remove it and "
+                "send a new request with its papers for the admin to approve."))
         if identity_changed and counts.get(vehicle["plate_key"], 0):
             raise HTTPException(status_code=409, detail=(
                 "This vehicle has upcoming bookings, so its plate number and type cannot "
@@ -479,7 +486,8 @@ VIEW_SELECT = """
 def _legacy_fee(cursor, row: dict, user_id: int) -> dict | None:
     """Quote for a booking made by another feature (no stored fee): needs a
     registered vehicle with this plate and a configured rate, else None."""
-    cursor.execute("SELECT vehicle_type FROM vehicles WHERE plate_key = %s AND user_id = %s",
+    cursor.execute("""SELECT vehicle_type FROM vehicles WHERE plate_key = %s AND user_id = %s
+                      AND approval_status = 'approved'""",
                    (plate_key(row["vehicle_plate"]), user_id))
     vehicle = cursor.fetchone()
     if vehicle is None:
@@ -641,7 +649,8 @@ def pay_prebooking(booking_id: int, payload: PayRequest, user: CurrentDriver) ->
                 raise HTTPException(status_code=409, detail=(
                     "Register this vehicle under My vehicles (and make sure the host has set "
                     "a rate) before paying for this booking."))
-            cursor.execute("SELECT id FROM vehicles WHERE plate_key = %s AND user_id = %s",
+            cursor.execute("""SELECT id FROM vehicles WHERE plate_key = %s AND user_id = %s
+                              AND approval_status = 'approved'""",
                            (plate_key(row["vehicle_plate"]), user["id"]))
             vehicle_id = cursor.fetchone()["id"]
             cursor.execute("""INSERT INTO prebooking_details

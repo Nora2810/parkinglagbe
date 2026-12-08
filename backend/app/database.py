@@ -58,6 +58,7 @@ def init_db() -> None:
         """CREATE TABLE IF NOT EXISTS users (
             id INT AUTO_INCREMENT PRIMARY KEY, full_name VARCHAR(120) NOT NULL,
             email VARCHAR(254) NOT NULL UNIQUE, phone VARCHAR(30) NOT NULL,
+            nid_no VARCHAR(17) NULL UNIQUE,
             password_hash VARCHAR(255) NOT NULL,
             account_role VARCHAR(20) NOT NULL DEFAULT 'driver',
             is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -80,6 +81,13 @@ def init_db() -> None:
         try:
             for statement in statements:
                 cursor.execute(statement)
+            # Older databases were created before the NID column existed.
+            cursor.execute("""SELECT COUNT(*) FROM information_schema.columns
+                              WHERE table_schema=DATABASE() AND table_name='users'
+                                AND column_name='nid_no'""")
+            if not cursor.fetchone()[0]:
+                cursor.execute("""ALTER TABLE users
+                                  ADD COLUMN nid_no VARCHAR(17) NULL UNIQUE AFTER phone""")
         finally:
             cursor.close()
         db.commit()
@@ -88,14 +96,25 @@ def init_db() -> None:
 
 
 def create_user(db, *, full_name: str, email: str, phone: str,
-                password_hash: str) -> int:
+                password_hash: str, role: str = "driver",
+                nid_no: str | None = None) -> int:
     cursor = db.cursor()
     try:
         cursor.execute(
-            "INSERT INTO users (full_name,email,phone,password_hash,created_at) VALUES (%s,%s,%s,%s,%s)",
-            (full_name, email, phone, password_hash, utcnow()),
+            """INSERT INTO users (full_name,email,phone,nid_no,password_hash,account_role,created_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+            (full_name, email, phone, nid_no, password_hash, role, utcnow()),
         )
         return int(cursor.lastrowid)
+    finally:
+        cursor.close()
+
+
+def get_user_by_nid(db, nid_no: str) -> dict | None:
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT id FROM users WHERE nid_no=%s", (nid_no,))
+        return cursor.fetchone()
     finally:
         cursor.close()
 

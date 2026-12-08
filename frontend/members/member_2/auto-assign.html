@@ -38,16 +38,12 @@
           <datalist id="location-suggestions"></datalist>
         </label>
 
-        <div class="row">
-          <label class="field">
-            <span class="lbl">VEHICLE PLATE</span>
-            <input id="plate" maxlength="30" placeholder="e.g. DHAKA-METRO-GA-11-1234" autocomplete="off">
-          </label>
-          <div class="field">
-            <span class="lbl">VEHICLE TYPE</span>
-            <div class="seg" id="types" role="radiogroup" aria-label="Vehicle type"></div>
-          </div>
-        </div>
+        <label class="field">
+          <span class="lbl">YOUR VEHICLE</span>
+          <select id="vehicle" required disabled><option value="">Loading your vehicles…</option></select>
+          <span class="muted" id="vehicle-hint">Only vehicles approved by the admin can be booked.
+            <a href="../member_1/vehicles.html">Add a vehicle</a></span>
+        </label>
 
         <div class="row row-3">
           <label class="field">
@@ -85,6 +81,6 @@
   </main>
 
   <script src="../../core/api.js"></script>
-  <script src="auto-assign.js?v=4"></script>
+  <script src="auto-assign.js?v=5"></script>
 </body>
 </html>

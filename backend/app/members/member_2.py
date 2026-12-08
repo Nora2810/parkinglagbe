@@ -211,31 +211,6 @@ def normalize_place(text: str) -> str:
     return " ".join(re.sub(r"[^\w]+", " ", (text or "").lower()).split())
 
 
-def known_place(name: str) -> tuple[str, float, float] | None:
-    """Look a typed area up in the built-in Dhaka list.
-
-    Returns (list name, latitude, longitude) or None. Tries, in order:
-    the exact name ("banani" -> Banani), a known other spelling
-    ("kawran bazar" -> Karwan Bazar), then the longest list name that appears
-    as whole words in the text ("Banani Road 11" -> Banani,
-    "Gulshan 2 Circle" -> Gulshan 2).
-    """
-    text = normalize_place(name)
-    if not text:
-        return None
-    by_key = {normalize_place(k): k for k in DHAKA_PLACES}
-    by_key.update({normalize_place(a): k for a, k in DHAKA_ALIASES.items()})
-    if text in by_key:
-        key = by_key[text]
-    else:
-        padded = f" {text} "
-        hits = [k for k in by_key if f" {k} " in padded]
-        if not hits:
-            return None
-        key = by_key[max(hits, key=len)]
-    lat, lng = DHAKA_PLACES[key]
-    return key, lat, lng
-
 
 def match_areas(query: str, areas: list[dict]) -> list[dict]:
     """Areas whose name or address matches the typed location.
@@ -426,6 +401,31 @@ def _load_out(cursor, slot_id: int) -> SlotOut:
     row = _load(cursor, slot_id)
     return _to_out(row, _upcoming_counts(cursor, [slot_id]).get(slot_id, 0))
 
+
+def known_place(name: str) -> tuple[str, float, float] | None:
+    """Look a typed area up in the built-in Dhaka list.
+
+    Returns (list name, latitude, longitude) or None. Tries, in order:
+    the exact name ("banani" -> Banani), a known other spelling
+    ("kawran bazar" -> Karwan Bazar), then the longest list name that appears
+    as whole words in the text ("Banani Road 11" -> Banani,
+    "Gulshan 2 Circle" -> Gulshan 2).
+    """
+    text = normalize_place(name)
+    if not text:
+        return None
+    by_key = {normalize_place(k): k for k in DHAKA_PLACES}
+    by_key.update({normalize_place(a): k for a, k in DHAKA_ALIASES.items()})
+    if text in by_key:
+        key = by_key[text]
+    else:
+        padded = f" {text} "
+        hits = [k for k in by_key if f" {k} " in padded]
+        if not hits:
+            return None
+        key = by_key[max(hits, key=len)]
+    lat, lng = DHAKA_PLACES[key]
+    return key, lat, lng
 
 def _get_or_create_area(cursor, name: str) -> dict:
     """Reuse an area with the same name (any case) or create it.
@@ -661,7 +661,8 @@ class AssignRequest(BaseModel):
 
 
 class AssignBookRequest(AssignRequest):
-    vehicle_plate: str = Field(min_length=2, max_length=30)
+    # One of the driver's own vehicles that the system admin has approved.
+    vehicle_id: int = Field(gt=0)
     # The nearest slot is suggested, but the driver may pick any slot from the
     # preview list (in the place or around it). None = take the nearest.
     slot_id: int | None = Field(default=None, gt=0)
@@ -857,13 +858,23 @@ def assign_preview(payload: AssignRequest, user: CurrentDriver):
 @assign_router.post("/book", response_model=AssignBooking, status_code=201)
 def assign_and_book(payload: AssignBookRequest, user: CurrentDriver):
     start_at, end_at = _validated_window(payload)
-    plate = payload.vehicle_plate.strip().upper()
-    if len(plate) < 2:
-        raise HTTPException(status_code=422, detail="Vehicle plate is required.")
 
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
+        cursor.execute("""SELECT plate, vehicle_type FROM vehicles
+                          WHERE id = %s AND user_id = %s AND approval_status = 'approved'""",
+                       (payload.vehicle_id, user["id"]))
+        vehicle = cursor.fetchone()
+        if vehicle is None:
+            raise HTTPException(status_code=422, detail=(
+                "Choose one of your vehicles that the admin has approved. "
+                "Add vehicles and their papers under My vehicles."))
+        if vehicle["vehicle_type"] != payload.vehicle_type.value:
+            raise HTTPException(status_code=422, detail=(
+                f"{vehicle['plate']} is a {vehicle['vehicle_type']}, but the search was for "
+                f"{payload.vehicle_type.value} slots. Press Find nearest slot again."))
+        plate = vehicle["plate"]
         matched, ranked = _ranked_for(cursor, payload, start_at, end_at)
         if payload.slot_id is not None:
             # Only a slot that is still free and in/around the place may be picked.

@@ -10,8 +10,25 @@
 
   const COPY = {
     login: { title: "Welcome back", subtitle: "Sign in to manage your parking.", page: "Sign in" },
-    register: { title: "Create your account", subtitle: "Register as a driver to find and book parking.", page: "Create account" },
+    register: { title: "Create your account", subtitle: "Choose the kind of account you need.", page: "Create account" },
   };
+  const ROLE_SUBTITLE = {
+    driver: "Register as a driver to find and book parking.",
+    host: "Register as a host to list and manage your parking slots.",
+  };
+  const ROLE_BUTTON = { driver: "Create driver account", host: "Create host account" };
+
+  function selectedRole() {
+    return registerForm.elements.role.value === "host" ? "host" : "driver";
+  }
+  function showRole() {
+    const role = selectedRole();
+    subtitle.textContent = ROLE_SUBTITLE[role];
+    registerForm.querySelector("button[type=submit]").textContent = ROLE_BUTTON[role];
+  }
+  registerForm.addEventListener("change", (event) => {
+    if (event.target.name === "role") showRole();
+  });
 
   /* ------------------------------------------------------------ mode switch */
 
@@ -30,7 +47,12 @@
     showAlert("");
     params.set("mode", registering ? "register" : "login");
     history.replaceState(null, "", `${location.pathname}?${params}`);
-    if (focus) (registering ? registerForm : loginForm).querySelector("input").focus();
+    if (registering) {
+      const wanted = params.get("role") === "host" ? "host" : "driver";
+      registerForm.querySelector(`input[name=role][value=${wanted}]`).checked = true;
+      showRole();
+    }
+    if (focus) (registering ? registerForm : loginForm).querySelector("input:checked, input").focus();
   }
   loginTab.addEventListener("click", () => setMode("login", { focus: true }));
   registerTab.addEventListener("click", () => setMode("register", { focus: true }));
@@ -150,6 +172,7 @@
     if (values.full_name.length < 2) errors.full_name = "Enter your full name.";
     if (!EMAIL_RE.test(values.email)) errors.email = "Enter a valid email address.";
     if (values.phone.replace(/[^\d]/g, "").length < 7) errors.phone = "Enter a valid phone number.";
+    if (!/^(\d{10}|\d{13}|\d{17})$/.test(values.nid_no)) errors.nid_no = "NID number must be 10, 13 or 17 digits.";
     if (values.password.length < 10) errors.password = "Password must be at least 10 characters.";
     else if (utf8Length(values.password) > 72) errors.password = "Password is too long (max 72 bytes).";
     if (values.confirm_password !== values.password) errors.confirm_password = "Passwords do not match.";
@@ -224,8 +247,10 @@
       full_name: registerForm.elements.full_name.value.trim(),
       email: registerForm.elements.email.value.trim(),
       phone: registerForm.elements.phone.value.trim(),
+      nid_no: registerForm.elements.nid_no.value.replace(/[\s-]/g, ""),
       password: registerForm.elements.password.value,
       confirm_password: registerForm.elements.confirm_password.value,
+      role: selectedRole(),
     };
     if (showErrors(registerForm, validateRegister(values))) return;
     const { confirm_password: _confirm, ...body } = values;

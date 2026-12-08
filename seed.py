@@ -35,6 +35,8 @@ DEMO_SLOTS = (
 
 # DEV ONLY: registration creates drivers only, so the demo host is seeded here.
 DEMO_HOST = ("Host Admin", "host@parkinglagbe.com", "01700000001", "Host@12345")
+# DEV ONLY: the single system admin. Sign-up can never create an admin, so it is seeded here.
+SYSTEM_ADMIN = ("System Admin", "admin@parkinglagbe.com", "01700000000", "Admin@12345")
 
 # Local-only driver accounts and bookings for Member 3's conflict/time flow.
 DHAKA = timezone(timedelta(hours=6), name="Asia/Dhaka")
@@ -95,6 +97,13 @@ def seed() -> None:
             INSERT IGNORE INTO users
                 (full_name, email, phone, password_hash, account_role, created_at)
             VALUES (%s, %s, %s, %s, 'host', %s)
+        """, (name, email, phone, hash_password(password), now))
+
+        name, email, phone, password = SYSTEM_ADMIN
+        cursor.execute("""
+            INSERT IGNORE INTO users
+                (full_name, email, phone, password_hash, account_role, created_at)
+            VALUES (%s, %s, %s, %s, 'admin', %s)
         """, (name, email, phone, hash_password(password), now))
 
         driver_id = _upsert_demo_driver(cursor, DEMO_DRIVER, now)
