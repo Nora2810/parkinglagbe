@@ -206,3 +206,12 @@ def test_dhaka_places_are_inside_dhaka():
     # Banani is next to Gulshan, Uttara is far north.
     assert haversine_km(*DHAKA_PLACES["Banani"], *DHAKA_PLACES["Gulshan"]) < 1
     assert haversine_km(*DHAKA_PLACES["Uttara"], *DHAKA_PLACES["Dhanmondi"]) > 10
+
+
+def test_slot_rate_is_optional_positive_and_two_decimals():
+    base = {"area": "Gulshan", "floor": "1", "type": "Car"}
+    assert SlotIn.model_validate(base).hourly_rate is None
+    assert str(SlotIn.model_validate({**base, "hourly_rate": "150.5"}).hourly_rate) == "150.5"
+    for bad in (0, -10, "abc", 100001, "12.345"):
+        with pytest.raises(ValidationError):
+            SlotIn.model_validate({**base, "hourly_rate": bad})

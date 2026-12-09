@@ -18,6 +18,9 @@
   // Remembered between list <-> form navigation.
   const listFilters = { q: "", area_id: "", floor: "", type: "", status: "" };
 
+  // Rate per hour in BDT, e.g. "BDT 150/hr"; slots added before rates existed show "Not set".
+  const rateText = (r) => (r == null ? "" : `BDT ${Number(r).toLocaleString("en-US", { maximumFractionDigits: 2 })}/hr`);
+
   const esc = (v) =>
     String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -114,9 +117,9 @@
       </section>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Slot ID</th><th>Area</th><th>Floor</th><th>Type</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Slot ID</th><th>Area</th><th>Floor</th><th>Type</th><th>Rate</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
-            ${items.length ? items.map(rowHtml).join("") : `<tr><td colspan="6" class="empty">No slots match these filters.</td></tr>`}
+            ${items.length ? items.map(rowHtml).join("") : `<tr><td colspan="7" class="empty">No slots match these filters.</td></tr>`}
           </tbody>
         </table>
       </div>`;
@@ -152,6 +155,7 @@
       <td>${esc(s.area)}</td>
       <td>${esc(s.floor)}</td>
       <td>${typeTag(s.type)}</td>
+      <td class="rate">${s.hourly_rate == null ? `<span class="missing">Not set</span>` : esc(rateText(s.hourly_rate))}</td>
       <td>${statusTag(s.status)}</td>
       <td class="actions">
         <button class="btn btn-sm" data-view="${s.id}" type="button">View</button>
@@ -176,7 +180,7 @@
   async function renderForm(mode, id) {
     view.innerHTML = `<p class="muted">Loading…</p>`;
     const readonly = mode === "view";
-    let slot = { code: "", area: "", floor: "", type: "Car", status: "active", road_no: "", building_name: "", upcoming_bookings: 0 };
+    let slot = { code: "", area: "", floor: "", type: "Car", status: "active", road_no: "", building_name: "", hourly_rate: null, upcoming_bookings: 0 };
     try {
       if (id) slot = await api(`/${id}`);
     } catch (error) {
@@ -186,6 +190,7 @@
     const draft = {
       area: slot.area || "", floor: slot.floor || "", road_no: slot.road_no || "",
       building_name: slot.building_name || "", type: slot.type, status: slot.status,
+      hourly_rate: slot.hourly_rate == null ? "" : String(slot.hourly_rate),
     };
     const title = mode === "new" ? "Add New Slot" : mode === "edit" ? `Edit ${slot.code}` : `Slot ${slot.code}`;
     const dis = readonly ? "disabled" : "";
@@ -225,6 +230,12 @@
               <input class="input" id="building_name" name="building_name" maxlength="120" ${dis} value="${esc(draft.building_name)}" placeholder="Enter your house/building name">
               <p class="err" data-err="building_name"></p>
             </div>
+          </div>
+          <div class="field">
+            <label class="lbl" for="hourly_rate">RATE (BDT PER HOUR)</label>
+            <input class="input" id="hourly_rate" name="hourly_rate" type="number" inputmode="decimal" min="1" max="100000" step="0.01"
+              ${dis} value="${esc(draft.hourly_rate)}" placeholder="Amount a driver pays per hour, e.g. 50">
+            <p class="err" data-err="hourly_rate"></p>
           </div>
           <div class="field">
             <span class="lbl">SLOT TYPE</span>
@@ -336,6 +347,7 @@
         <div><dt>Road no.</dt><dd>${value(draft.road_no)}</dd></div>
         <div><dt>House / building</dt><dd>${value(draft.building_name)}</dd></div>
         <div><dt>Type</dt><dd>${esc(draft.type)}</dd></div>
+        <div><dt>Rate</dt><dd>${draft.hourly_rate !== "" && Number(draft.hourly_rate) > 0 ? esc(rateText(draft.hourly_rate)) : `<span class="missing">Not given yet</span>`}</dd></div>
         <div><dt>Status</dt><dd>${draft.status === "maintenance" ? "Maintenance" : "Active"}</dd></div>`;
       const warn = draft.status === "maintenance" && slot.upcoming_bookings > 0;
       const note = $("#maint-note");
@@ -394,6 +406,11 @@
       if (!draft.area.trim()) local.area = "Area is required.";
       if (!draft.floor.trim()) local.floor = "Floor is required.";
       else if (!/^[A-Za-z0-9-]{1,10}$/.test(draft.floor.trim())) local.floor = "Use letters, digits or '-' (e.g. G, 2, B2).";
+      const rate = String(draft.hourly_rate).trim();
+      if (!rate) local.hourly_rate = "Rate is required.";
+      else if (!/^\d+(\.\d{1,2})?$/.test(rate) || Number(rate) <= 0 || Number(rate) > 100000) {
+        local.hourly_rate = "Enter an amount above 0, up to 100000, with at most 2 decimals.";
+      }
       if (showErrors(local)) return;
 
       const save = $("#save");
@@ -401,7 +418,7 @@
       try {
         const saved = await api(id ? `/${id}` : "", {
           method: id ? "PUT" : "POST",
-          body: JSON.stringify({ ...draft, type: draft.type }),
+          body: JSON.stringify({ ...draft, type: draft.type, hourly_rate: String(draft.hourly_rate).trim() }),
         });
         toast(id ? `Slot ${saved.code} updated.` : `Slot ${saved.code} created.`);
         location.hash = "#/";

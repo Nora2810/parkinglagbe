@@ -179,3 +179,7 @@ td.code { font-family: var(--mono); font-weight: 700; }
   .stats { grid-template-columns: 1fr; }
   .main { padding: 18px 14px 40px; }
 }
+
+/* ---------- slot rate ---------- */
+td.rate { white-space: nowrap; font-weight: 700; }
+td .missing { color: #9aa79f; font-weight: 500; font-style: italic; }

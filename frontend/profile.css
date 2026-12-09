@@ -146,3 +146,5 @@ td.code { font-family: var(--mono); font-weight: 700; }
 .filters input:focus-visible, .filters select:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
 .btn-danger:hover { background: #fdf0ee; }
 td.code { white-space: nowrap; }
+td.rate { white-space: nowrap; font-weight: 700; }
+td .empty-value { color: var(--muted); font-weight: 500; }

@@ -94,10 +94,14 @@ def _driver_extras(cursor, user_id: int) -> dict:
 
 def _host_extras(cursor, user_id: int) -> dict:
     cursor.execute("""SELECT s.id, s.code, a.name AS area, s.road_no, s.building_name,
-                             s.floor, s.slot_type, s.status
+                             s.floor, s.slot_type, s.status, s.hourly_rate
                       FROM slots s JOIN parking_areas a ON a.id = s.area_id
                       WHERE s.host_id = %s ORDER BY a.name, s.code""", (user_id,))
-    return {"slots": [dict(row) for row in cursor.fetchall()]}
+    slots = [dict(row) for row in cursor.fetchall()]
+    for slot in slots:  # DECIMAL -> number in the JSON
+        if slot["hourly_rate"] is not None:
+            slot["hourly_rate"] = float(slot["hourly_rate"])
+    return {"slots": slots}
 
 
 def load_profile(cursor, user_id: int) -> dict:

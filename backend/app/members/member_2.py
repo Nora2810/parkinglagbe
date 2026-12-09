@@ -34,6 +34,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -122,7 +123,7 @@ DHAKA_ALIASES: dict[str, str] = {
 
 
 def ensure_member_2_schema() -> None:
-    """Add slots.road_no / slots.building_name if they do not exist yet."""
+    """Add slots.road_no / building_name / host_id / hourly_rate if they do not exist yet."""
     db = get_db()
     cursor = db.cursor()
     try:
@@ -138,6 +139,8 @@ def ensure_member_2_schema() -> None:
         if "host_id" not in existing:  # the host who added the slot (shown on their profile)
             cursor.execute("ALTER TABLE slots ADD COLUMN host_id INT NULL")
             cursor.execute("CREATE INDEX ix_slots_host ON slots (host_id)")
+        if "hourly_rate" not in existing:  # what a driver pays per hour for this slot (BDT)
+            cursor.execute("ALTER TABLE slots ADD COLUMN hourly_rate DECIMAL(10,2) NULL")
         # Areas saved without coordinates get them from the Dhaka list if known.
         cursor.execute("SELECT id, name FROM parking_areas WHERE latitude IS NULL OR longitude IS NULL")
         for area_id, name in cursor.fetchall():
@@ -288,6 +291,8 @@ class SlotIn(BaseModel):
     status: SlotStatus = SlotStatus.ACTIVE
     road_no: str | None = Field(default=None, max_length=30)
     building_name: str | None = Field(default=None, max_length=120)
+    # Rate per hour in BDT. The host panel always sends it; None keeps older callers working.
+    hourly_rate: Decimal | None = Field(default=None, gt=0, le=100000, max_digits=8, decimal_places=2)
 
     @field_validator("area", "floor", "road_no", "building_name", mode="before")
     @classmethod
@@ -319,6 +324,7 @@ class SlotOut(BaseModel):
     status: SlotStatus
     road_no: str | None
     building_name: str | None
+    hourly_rate: float | None = None
     address_label: str
     upcoming_bookings: int = 0
     created_at: datetime
@@ -362,7 +368,7 @@ class SlotListResponse(BaseModel):
 
 SLOT_SELECT = """
     SELECT s.id, s.code, s.area_id, a.name AS area, s.floor, s.slot_type, s.status,
-           s.road_no, s.building_name, s.created_at, s.updated_at
+           s.road_no, s.building_name, s.hourly_rate, s.created_at, s.updated_at
     FROM slots s JOIN parking_areas a ON a.id = s.area_id
 """
 
@@ -388,6 +394,7 @@ def _to_out(row: dict, upcoming: int = 0) -> SlotOut:
         floor=row["floor"], type=slot_type, type_code=slot_type.short_code,
         status=SlotStatus(row["status"]), road_no=row.get("road_no"),
         building_name=row.get("building_name"),
+        hourly_rate=float(row["hourly_rate"]) if row.get("hourly_rate") is not None else None,
         address_label=address_label(row["area"], row.get("road_no"), row.get("building_name")),
         upcoming_bookings=upcoming, created_at=row["created_at"], updated_at=row["updated_at"],
     )
@@ -617,11 +624,11 @@ def create_slot(payload: SlotIn, host: CurrentHost):
                 now = utcnow()
                 cursor.execute("""
                     INSERT INTO slots (code, area_id, floor, slot_type, status, road_no,
-                                       building_name, host_id, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                       building_name, hourly_rate, host_id, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """, (code, area["id"], payload.floor, payload.slot_type.value,
                       payload.status.value, payload.road_no, payload.building_name,
-                      host["id"], now, now))
+                      payload.hourly_rate, host["id"], now, now))
                 slot_id = cursor.lastrowid
                 db.commit()
                 break
@@ -646,10 +653,10 @@ def update_slot(slot_id: int, payload: SlotIn, host: CurrentHost):
         area = _get_or_create_area(cursor, payload.area)
         cursor.execute("""
             UPDATE slots SET area_id = %s, floor = %s, slot_type = %s, status = %s,
-                             road_no = %s, building_name = %s, updated_at = %s
+                             road_no = %s, building_name = %s, hourly_rate = %s, updated_at = %s
             WHERE id = %s
         """, (area["id"], payload.floor, payload.slot_type.value, payload.status.value,
-              payload.road_no, payload.building_name, utcnow(), slot_id))
+              payload.road_no, payload.building_name, payload.hourly_rate, utcnow(), slot_id))
         db.commit()
         return _load_out(cursor, slot_id)
     except Exception:

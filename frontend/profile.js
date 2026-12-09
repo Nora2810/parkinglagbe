@@ -138,6 +138,8 @@
         <td>${esc(s.building_name || "—")}</td>
         <td>${esc(s.floor)}</td>
         <td>${esc(s.slot_type)}</td>
+        <td class="rate">${s.hourly_rate == null ? `<span class="empty-value">Not set</span>`
+          : `BDT ${esc(Number(s.hourly_rate).toLocaleString("en-US", { maximumFractionDigits: 2 }))}/hr`}</td>
         <td><span class="pill is-${esc(s.status)}">${esc(s.status)}</span></td>
       </tr>`).join("");
     const empty = $("slot-empty");
