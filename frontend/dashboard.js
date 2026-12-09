@@ -20,7 +20,8 @@
 
       const { user } = await response.json();
       // Hosts and drivers each have their own panel with a sidebar.
-      const panel = { host: "members/member_2/host-slots.html", driver: "driver.html" }[user.role];
+      const panel = { host: "members/member_2/host-slots.html", driver: "driver.html",
+        attendant: "attendant.html" }[user.role];
       if (panel) {
         window.location.replace(panel);
         return;

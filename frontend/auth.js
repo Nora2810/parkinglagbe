@@ -85,6 +85,10 @@
 
   function resetForm(form) {
     form.reset();
+    if (form.id === "login-form") { // back to email sign-in
+      document.getElementById("login-email-field").hidden = false;
+      document.getElementById("login-phone-field").hidden = true;
+    }
     form.querySelectorAll("[data-error-for]").forEach((slot) => setFieldError(form, slot.dataset.errorFor, ""));
     form.querySelectorAll(".auth-reveal").forEach((button) => {
       button.previousElementSibling.type = "password";
@@ -160,9 +164,26 @@
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const utf8Length = (text) => new TextEncoder().encode(text).length;
 
+  // Attendants sign in with the phone number their host registered.
+  const loginByPhone = () => loginForm.elements.method.value === "phone";
+  loginForm.addEventListener("change", (event) => {
+    if (event.target.name !== "method") return;
+    const phone = loginByPhone();
+    document.getElementById("login-email-field").hidden = phone;
+    document.getElementById("login-phone-field").hidden = !phone;
+    setFieldError(loginForm, "email", "");
+    setFieldError(loginForm, "phone", "");
+    showAlert("");
+    (phone ? loginForm.elements.phone : loginForm.elements.email).focus();
+  });
+
   function validateLogin(values) {
     const errors = {};
-    if (!EMAIL_RE.test(values.email)) errors.email = "Enter a valid email address.";
+    if ("phone" in values) {
+      if (!/^(\+?880|0)1[3-9]\d{8}$/.test(values.phone.replace(/[\s()-]/g, ""))) {
+        errors.phone = "Enter a Bangladeshi mobile number, e.g. 01712345678.";
+      }
+    } else if (!EMAIL_RE.test(values.email)) errors.email = "Enter a valid email address.";
     if (!values.password) errors.password = "Enter your password.";
     return errors;
   }
@@ -193,7 +214,8 @@
   function targetAfterLogin(user) {
     const value = params.get("next");
     if (value && value.startsWith("/") && !value.startsWith("//")) return value;
-    return { host: "members/member_2/host-slots.html", driver: "driver.html" }[user?.role] || "index.html";
+    return { host: "members/member_2/host-slots.html", driver: "driver.html", attendant: "attendant.html" }[user?.role]
+      || "index.html";
   }
 
   /* ------------------------------------------------------------- submit */
@@ -233,12 +255,12 @@
   loginForm.addEventListener("submit", (event) => {
     event.preventDefault();
     clearErrors(loginForm);
-    const values = {
-      email: loginForm.elements.email.value.trim(),
-      password: loginForm.elements.password.value,
-    };
+    const password = loginForm.elements.password.value;
+    const values = loginByPhone()
+      ? { phone: loginForm.elements.phone.value.trim(), password }
+      : { email: loginForm.elements.email.value.trim(), password };
     if (showErrors(loginForm, validateLogin(values))) return;
-    send(loginForm, "/api/v1/auth/login", values);
+    send(loginForm, loginByPhone() ? "/api/v1/auth/attendant-login" : "/api/v1/auth/login", values);
   });
 
   registerForm.addEventListener("submit", (event) => {

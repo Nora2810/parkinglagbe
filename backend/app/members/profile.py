@@ -104,6 +104,21 @@ def _host_extras(cursor, user_id: int) -> dict:
     return {"slots": slots}
 
 
+def _attendant_extras(cursor, user_id: int) -> dict:
+    cursor.execute("""SELECT a.nid_no, a.address, a.shift, h.full_name AS host_name, h.phone AS host_phone
+                      FROM attendants a JOIN users h ON h.id = a.host_id WHERE a.user_id = %s""", (user_id,))
+    row = cursor.fetchone() or {}
+    return {key: row.get(key) for key in ("nid_no", "address", "shift", "host_name", "host_phone")}
+
+
+ATTENDANT_READ_ONLY = "Only your host can change an attendant's profile."
+
+
+def _not_attendant(user: dict) -> None:
+    if user["role"] == "attendant":
+        raise HTTPException(status_code=403, detail=ATTENDANT_READ_ONLY)
+
+
 def load_profile(cursor, user_id: int) -> dict:
     cursor.execute("""SELECT id, full_name, email, phone, nid_no, account_role AS role,
                              is_active, created_at, photo_file
@@ -119,6 +134,9 @@ def load_profile(cursor, user_id: int) -> dict:
         profile["driver"] = _driver_extras(cursor, user_id)
     elif row["role"] == "host":
         profile["host"] = _host_extras(cursor, user_id)
+    elif row["role"] == "attendant":  # sign-in is by phone; the placeholder email is not shown
+        profile["attendant"] = _attendant_extras(cursor, user_id)
+        profile["email"] = None
     return profile
 
 
@@ -164,6 +182,7 @@ class ProfileUpdate(BaseModel):
 
 @router.put("/profile")
 def update_profile(payload: ProfileUpdate, user: CurrentUser) -> dict:
+    _not_attendant(user)
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
@@ -228,6 +247,7 @@ def _photo_response(user_id: int) -> FileResponse:
 
 @router.post("/profile/photo")
 async def upload_photo(user: CurrentUser, photo: Annotated[UploadFile, File()]) -> dict:
+    _not_attendant(user)
     data, extension, media_type = await _read_upload(photo, "profile picture", PHOTO_TYPES)
     PHOTO_DIR.mkdir(parents=True, exist_ok=True)
     name = f"{uuid.uuid4().hex}{extension}"
@@ -258,6 +278,7 @@ def my_photo(user: CurrentUser) -> FileResponse:
 
 @router.delete("/profile/photo", status_code=204)
 def delete_photo(user: CurrentUser) -> Response:
+    _not_attendant(user)
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:

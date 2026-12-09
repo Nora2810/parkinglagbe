@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="core/main.css">
-  <link rel="stylesheet" href="auth.css?v=4">
+  <link rel="stylesheet" href="auth.css?v=5">
 </head>
 <body class="auth-page">
   <div class="auth-shell">
@@ -52,10 +52,21 @@
         <div class="auth-alert" id="auth-message" role="alert" aria-live="polite" hidden></div>
 
         <form id="login-form" class="auth-form" role="tabpanel" aria-labelledby="login-tab" novalidate>
-          <div class="auth-field">
+          <fieldset class="auth-method">
+            <legend>Sign in with</legend>
+            <label><input type="radio" name="method" value="email" checked> <span>Email</span></label>
+            <label><input type="radio" name="method" value="phone"> <span>Phone number (attendants)</span></label>
+          </fieldset>
+          <div class="auth-field" id="login-email-field">
             <label for="login-email">Email address</label>
             <input id="login-email" name="email" type="email" autocomplete="username" maxlength="254" placeholder="you@example.com" required>
             <p class="auth-error" data-error-for="email"></p>
+          </div>
+          <div class="auth-field" id="login-phone-field" hidden>
+            <label for="login-phone">Phone number</label>
+            <input id="login-phone" name="phone" type="tel" inputmode="tel" autocomplete="username" maxlength="30" placeholder="01XXXXXXXXX">
+            <p class="auth-error" data-error-for="phone"></p>
+            <p class="auth-hint">Use the phone number and password your host gave you.</p>
           </div>
           <div class="auth-field">
             <label for="login-password">Password</label>
@@ -134,6 +145,6 @@
     </main>
   </div>
   <script src="core/api.js"></script>
-  <script src="auth.js?v=8"></script>
+  <script src="auth.js?v=9"></script>
 </body>
 </html>

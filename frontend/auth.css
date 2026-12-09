@@ -277,3 +277,14 @@
   .auth-role { grid-template-columns: 1fr; }
   .auth-header h1 { font-size: 27px; }
 }
+
+/* Sign in with email or (attendants) phone number */
+.auth-method { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+.auth-method legend { width: 100%; margin-bottom: 6px; color: #24372e; font-size: 13px; font-weight: 700; }
+.auth-method label { position: relative; }
+.auth-method input { position: absolute; opacity: 0; pointer-events: none; }
+.auth-method span { display: inline-block; padding: 7px 14px; border: 1px solid #d4dbd3; border-radius: 999px;
+  font-size: 13px; font-weight: 700; color: #4d5d54; cursor: pointer; background: #fff; }
+.auth-method input:checked + span { background: var(--deep, #12382a); border-color: var(--deep, #12382a); color: #fff; }
+.auth-method input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
+.auth-hint { margin: 0; color: var(--muted); font-size: 12px; }

@@ -1,0 +1,31 @@
+/* Attendant panel: extras on top of the host panel styles (same shell). */
+
+.small-stat { font-size: 22px !important; }
+.small { font-size: 12px; }
+.entry-panel { margin-bottom: 22px; }
+.entry-panel h2 { margin-bottom: 12px; }
+.entry-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.4fr) auto; gap: 12px; align-items: end; }
+.entry-row .field { margin-bottom: 0; }
+.entry-row .btn-lg { height: 42px; }
+select.input { appearance: auto; }
+.plate-input { font-family: var(--mono); text-transform: uppercase; }
+#entry-error { min-height: 16px; margin: 8px 0 4px; font-size: 12px; }
+
+.tag.s-walkin { background: #ecece4; }
+.tag.s-unpaid { background: var(--warn-bg); color: #7a5420; }
+.tag.s-paid { background: #bfe3c9; }
+.late { color: var(--danger); font-weight: 700; }
+
+.slot-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.slot-card { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: #fff; display: grid; gap: 3px; }
+.slot-card .code { font-family: var(--mono); font-weight: 700; font-size: 16px; }
+.slot-card small { color: var(--muted); font-size: 11px; }
+.slot-card .state { font-size: 12px; font-weight: 800; }
+.slot-card.is-free { border-color: #9bcfab; background: #f2faf4; }
+.slot-card.is-occupied { border-color: #e3b77c; background: #fdf6ea; }
+.slot-card.is-booked { border-color: #9bb5e3; background: #f1f5fd; }
+.slot-card.is-maintenance { opacity: .6; }
+
+@media (max-width: 900px) {
+  .entry-row { grid-template-columns: 1fr; }
+}

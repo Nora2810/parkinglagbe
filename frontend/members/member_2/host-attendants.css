@@ -1,0 +1,16 @@
+/* Host Attendants page: extras on top of host-slots.css + host-dashboard.css. */
+
+.att-form { margin-bottom: 22px; max-width: 860px; }
+.att-form .section-head { margin-bottom: 14px; }
+select.input { appearance: auto; }
+.check { display: flex; align-items: center; gap: 8px; margin: 2px 0 12px; font-size: 13px; font-weight: 700; }
+.check input { width: 16px; height: 16px; accent-color: var(--green); }
+.att-form .note { margin-bottom: 12px; }
+td.name strong { display: block; }
+td.phone { font-family: var(--mono); white-space: nowrap; }
+td.small { font-size: 12px; color: var(--muted); }
+.tag.s-on { background: #bfe3c9; }
+.tag.s-off { background: #ecece4; color: var(--muted); }
+.tag.s-walkin { background: #ecece4; }
+.tag.s-parked { background: var(--warn-bg); color: #7a5420; }
+td.actions { white-space: nowrap; }

@@ -70,6 +70,23 @@
   }
 
   function renderDetails() {
+    const att = profile.attendant;
+    // Attendants see their details but only their host can change them.
+    $("edit").hidden = Boolean(att);
+    $("readonly-note").hidden = !att;
+    document.querySelector(".photo-actions").hidden = Boolean(att);
+    if (att) {
+      $("details-view").innerHTML = [
+        fact("Full name", profile.full_name),
+        fact("Phone number (sign-in)", profile.phone),
+        fact("NID number", att.nid_no, "Not given"),
+        fact("Address", att.address, "Not given"),
+        fact("Shift", att.shift, "Not set"),
+        fact("Works for", att.host_name ? `${att.host_name}${att.host_phone ? ` · ${att.host_phone}` : ""}` : ""),
+        fact("User ID", String(profile.id)),
+      ].join("");
+      return;
+    }
     $("details-view").innerHTML = [
       fact("Full name", profile.full_name),
       fact("Phone number", profile.phone),
@@ -161,7 +178,7 @@
       panel: "Host Panel", home: "members/member_2/host-dashboard.html",
       items: [["Dashboard", "members/member_2/host-dashboard.html"], PROFILE,
         ["Parking Slots", "members/member_2/host-slots.html"],
-        ["Attendants"], ["Rates & Fines"], ["Vouchers"], ["Analytics"]],
+        ["Attendants", "members/member_2/host-attendants.html"], ["Rates & Fines"], ["Vouchers"], ["Analytics"]],
     },
     driver: {
       panel: "Driver Panel", home: "driver.html",
@@ -170,6 +187,10 @@
         ["Pre-book a Slot", "members/member_1/prebook.html"],
         ["Live Availability", "members/member_3/availability.html"],
         ["Auto-assign Slot", "members/member_2/auto-assign.html"]],
+    },
+    attendant: {
+      panel: "Attendant Panel", home: "attendant.html",
+      items: [["Entry & Exit", "attendant.html"], PROFILE],
     },
     admin: {
       panel: "System Admin", home: "index.html",
@@ -198,7 +219,7 @@
     $("signed-in-user").textContent = `Signed in as ${profile.full_name}`;
     $("card-name").textContent = profile.full_name;
     $("card-role").textContent = ROLE_LABEL[profile.role] || profile.role;
-    $("card-email").textContent = profile.email;
+    $("card-email").textContent = profile.email || "";
     $("card-joined").textContent = profile.created_at ? `Member since ${when(profile.created_at)}` : "";
     renderDetails();
     renderDriver();

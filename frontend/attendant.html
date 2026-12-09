@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entry &amp; Exit · Attendant Panel · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="members/member_2/host-slots.css?v=3">
+  <link rel="stylesheet" href="members/member_2/host-dashboard.css?v=2">
+  <link rel="stylesheet" href="attendant.css?v=1">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">P</div>
+        <span class="brand-name">ParkingLagbe?</span>
+      </div>
+      <nav class="nav" aria-label="Attendant navigation">
+        <a class="nav-item is-active" href="attendant.html" aria-current="page">Entry &amp; Exit</a>
+        <a class="nav-item" href="profile.html" data-profile-link>Profile</a>
+      </nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow" id="eyebrow">Attendant Panel</p>
+          <h1>Entry &amp; Exit</h1>
+        </div>
+        <button class="btn" id="refresh" type="button">Refresh</button>
+      </div>
+
+      <p class="message" id="message" role="alert"></p>
+
+      <div class="stats stats-4">
+        <div class="stat is-dark"><p>Parked Now</p><strong id="stat-parked">–</strong></div>
+        <div class="stat"><p>Free Slots</p><strong id="stat-free">–</strong><span id="stat-free-note"></span></div>
+        <div class="stat"><p>Expected Arrivals</p><strong id="stat-arrivals">–</strong><span>next 12 hours</span></div>
+        <div class="stat"><p>My Shift</p><strong id="stat-shift" class="small-stat">–</strong></div>
+      </div>
+
+      <form class="panel entry-panel" id="entry-form" novalidate>
+        <h2>Record a vehicle entry</h2>
+        <div class="entry-row">
+          <div class="field">
+            <label class="lbl" for="entry-slot">SLOT</label>
+            <select class="input" id="entry-slot" required></select>
+          </div>
+          <div class="field">
+            <label class="lbl" for="entry-plate">VEHICLE PLATE</label>
+            <input class="input plate-input" id="entry-plate" maxlength="40" autocomplete="off" placeholder="e.g. DHAKA METRO GA 11-1234" required>
+          </div>
+          <button class="btn btn-primary btn-lg" id="entry-save" type="submit">Record entry</button>
+        </div>
+        <p class="err" id="entry-error" role="alert"></p>
+        <p class="muted small">A booked slot only takes its own (paid) vehicle. Any other free slot takes walk-ins.</p>
+      </form>
+
+      <section class="section">
+        <div class="section-head"><h2>Parked now</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Vehicle</th><th>Slot ID</th><th>Since</th><th>Booking</th><th>Entry by</th><th></th></tr></thead>
+            <tbody id="parked-rows"></tbody>
+          </table>
+          <p class="empty" id="parked-empty">Loading…</p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>Expected arrivals</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Booking</th><th>Vehicle</th><th>Slot ID</th><th>From</th><th>To</th><th>Payment</th><th></th></tr></thead>
+            <tbody id="arrival-rows"></tbody>
+          </table>
+          <p class="empty" id="arrival-empty">Loading…</p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>All slots</h2></div>
+        <div class="slot-board" id="slot-board"></div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>Recently left</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Vehicle</th><th>Slot ID</th><th>Entered</th><th>Left</th><th>Exit by</th></tr></thead>
+            <tbody id="recent-rows"></tbody>
+          </table>
+          <p class="empty" id="recent-empty">Loading…</p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="core/api.js"></script>
+  <script src="attendant.js?v=1"></script>
+</body>
+</html>
