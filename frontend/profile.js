@@ -190,7 +190,9 @@
     },
     attendant: {
       panel: "Attendant Panel", home: "attendant.html",
-      items: [["Entry & Exit", "attendant.html"], PROFILE],
+      items: [["Dashboard", "attendant.html#dashboard"], PROFILE,
+        ["Entry & Exit", "attendant.html#entry-exit"], ["Parked Now", "attendant.html#parked"],
+        ["Expected Arrivals", "attendant.html#arrivals"], ["Recently Left", "attendant.html#recent"]],
     },
     admin: {
       panel: "System Admin", home: "index.html",

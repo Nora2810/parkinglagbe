@@ -1,6 +1,8 @@
 /* Attendant panel (common workflow): record vehicles entering and leaving the
    slots of the host this attendant works for. Attendants cannot change slots,
-   bookings or their own profile. */
+   bookings or their own profile.
+   Each sidebar item is its own page of this panel, chosen by the URL hash
+   (attendant.html#entry-exit, #parked, ...), so links from other pages work. */
 
 (() => {
   "use strict";
@@ -13,8 +15,35 @@
   const time = (iso) => toDate(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const duration = (minutes) => (minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`);
   const STATE_LABEL = { free: "Free", occupied: "Occupied", booked: "Booked now", maintenance: "Maintenance" };
+  const VIEWS = {
+    dashboard: "Dashboard",
+    "entry-exit": "Entry & Exit",
+    parked: "Parked Now",
+    arrivals: "Expected Arrivals",
+    recent: "Recently Left",
+  };
   let data = null;
   let toastTimer = null;
+
+  function currentView() {
+    const view = location.hash.slice(1);
+    return Object.hasOwn(VIEWS, view) ? view : "dashboard";
+  }
+
+  function showView() {
+    const view = currentView();
+    document.querySelectorAll("[data-view]").forEach((section) => {
+      section.hidden = section.dataset.view !== view;
+    });
+    document.querySelectorAll("[data-nav]").forEach((link) => {
+      const active = link.dataset.nav === view;
+      link.classList.toggle("is-active", active);
+      if (active) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+    });
+    $("page-title").textContent = VIEWS[view];
+    document.title = `${VIEWS[view]} · Attendant Panel · ParkingLagbe?`;
+    $("message").textContent = "";
+  }
 
   function toast(text, isError = false) {
     const el = $("toast");
@@ -65,6 +94,8 @@
     $("stat-free-note").textContent = `of ${slots.length} slot${slots.length === 1 ? "" : "s"}`;
     $("stat-arrivals").textContent = arrivals.length;
     $("stat-shift").textContent = attendant.shift || "Not set";
+    $("nav-parked").textContent = parked.length || "";
+    $("nav-arrivals").textContent = arrivals.length || "";
 
     // Entry form: only slots that can take a vehicle now.
     const select = $("entry-slot");
@@ -76,6 +107,15 @@
       : `<option value="">No free slot right now</option>`;
     if (usable.some((s) => String(s.id) === chosen)) select.value = chosen;
     $("entry-save").disabled = usable.length === 0;
+
+    // Exit form: vehicles parked now.
+    const exitSelect = $("exit-session");
+    const chosenExit = exitSelect.value;
+    exitSelect.innerHTML = parked.length
+      ? `<option value="">Choose a vehicle…</option>` + parked.map((p) => `<option value="${p.id}">${esc(p.vehicle_plate)} · slot ${esc(p.slot_code)} · since ${esc(time(p.entry_at))}</option>`).join("")
+      : `<option value="">No vehicle is parked right now</option>`;
+    if (parked.some((p) => String(p.id) === chosenExit)) exitSelect.value = chosenExit;
+    $("exit-save").disabled = parked.length === 0;
 
     $("parked-rows").innerHTML = parked.map((p) => {
       const late = p.booking_end && toDate(p.booking_end) < new Date();
@@ -167,21 +207,39 @@
 
   $("entry-plate").addEventListener("input", () => { $("entry-error").textContent = ""; });
 
-  $("parked-rows").addEventListener("click", async (e) => {
-    const id = e.target.closest("[data-exit]")?.dataset.exit;
-    if (!id) return;
-    const p = data.parked.find((x) => x.id === Number(id));
-    if (!confirm(`Record that ${p.vehicle_plate} left slot ${p.slot_code}?`)) return;
+  async function recordExit(sessionId) {
+    const p = data.parked.find((x) => x.id === Number(sessionId));
+    if (!p || !confirm(`Record that ${p.vehicle_plate} left slot ${p.slot_code}?`)) return false;
     try {
       const { session } = await api(`/api/v1/attendant/exit/${p.id}`, { method: "POST" });
       toast(`${session.vehicle_plate} left ${session.slot_code} after ${duration(session.stay_minutes)}${
         session.overstay_minutes ? ` (${duration(session.overstay_minutes)} past the booking)` : ""}.`);
       await load();
+      return true;
     } catch (err) {
       toast(err.message, true);
       load().catch(() => {});
+      return false;
     }
+  }
+
+  $("parked-rows").addEventListener("click", (e) => {
+    const id = e.target.closest("[data-exit]")?.dataset.exit;
+    if (id) recordExit(id);
   });
+
+  $("exit-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = $("exit-session").value;
+    $("exit-error").textContent = id ? "" : "Choose the vehicle that is leaving.";
+    if (!id) { $("exit-session").focus(); return; }
+    const button = $("exit-save");
+    button.disabled = true;
+    if (await recordExit(id)) $("exit-session").value = "";
+    button.disabled = data.parked.length === 0;
+  });
+
+  $("exit-session").addEventListener("change", () => { $("exit-error").textContent = ""; });
 
   $("arrival-rows").addEventListener("click", (e) => {
     const id = e.target.closest("[data-checkin]")?.dataset.checkin;
@@ -192,10 +250,10 @@
       toast(`Slot ${a.slot_code} cannot take a vehicle right now.`, true);
       return;
     }
+    location.hash = "#entry-exit";
     select.value = String(a.slot_id);
     $("entry-plate").value = a.vehicle_plate;
     $("entry-error").textContent = "";
-    $("entry-form").scrollIntoView({ behavior: "smooth", block: "start" });
     $("entry-save").focus();
   });
 
@@ -206,6 +264,8 @@
     location.assign("auth.html?mode=login");
   });
 
+  window.addEventListener("hashchange", showView);
+  showView();
   load().catch((err) => { $("message").textContent = err.message; });
   // Keep the board current while the attendant works (other attendants, new bookings).
   setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 30000);

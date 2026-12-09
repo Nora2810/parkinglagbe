@@ -9,7 +9,20 @@
 .entry-row .btn-lg { height: 42px; }
 select.input { appearance: auto; }
 .plate-input { font-family: var(--mono); text-transform: uppercase; }
-#entry-error { min-height: 16px; margin: 8px 0 4px; font-size: 12px; }
+#entry-error, #exit-error { min-height: 16px; margin: 8px 0 4px; font-size: 12px; }
+.exit-row { display: grid; grid-template-columns: minmax(260px, 1fr) auto; gap: 12px; align-items: end; }
+.exit-row .field { margin-bottom: 0; }
+.exit-row .btn-lg { height: 42px; }
+.view-note { margin: 0 0 12px; }
+
+/* Sidebar: one item per page, with live counts. */
+.nav-item[data-nav] { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nav-count { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: var(--deep);
+  font-size: 11px; font-weight: 800; text-align: center; }
+.nav-count:empty { display: none; }
+.nav-item.is-active .nav-count { background: var(--deep); color: var(--accent); }
+.stat-link { color: inherit; text-decoration: none; }
+.stat-link:hover { outline: 2px solid var(--accent); }
 
 .tag.s-walkin { background: #ecece4; }
 .tag.s-unpaid { background: var(--warn-bg); color: #7a5420; }
@@ -27,5 +40,5 @@ select.input { appearance: auto; }
 .slot-card.is-maintenance { opacity: .6; }
 
 @media (max-width: 900px) {
-  .entry-row { grid-template-columns: 1fr; }
+  .entry-row, .exit-row { grid-template-columns: 1fr; }
 }
