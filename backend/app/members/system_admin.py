@@ -3,6 +3,9 @@
 Driver side (signed-in driver)
     POST   /api/v1/vehicle-requests         send a vehicle for approval (plate, type,
                                             driving licence no, driver photo, vehicle papers)
+                                            This is the only way to register a vehicle.
+    PUT    /api/v1/vehicle-requests/{id}    edit a vehicle (pending, rejected or approved);
+                                            it goes (back) to the admin as pending
     GET    /api/v1/vehicle-requests/mine    my requests that are pending or rejected
     DELETE /api/v1/vehicle-requests/{id}    withdraw a pending or rejected request
 
@@ -17,6 +20,9 @@ Admin side (role "admin")
 A vehicle row now has approval_status: pending -> approved | rejected. Only
 approved vehicles appear under "My vehicles" and can be booked (Member 1 and
 Member 3 check this). Vehicles that existed before this feature are approved.
+The admin can only approve a vehicle whose licence no, photo and papers are
+all on file. Editing an approved vehicle makes it pending again, so it cannot
+be booked until the admin approves the change.
 
 Uploaded files are kept in backend/uploads/vehicle_documents/ under random
 names. That folder is not served as a static site: files are only readable
@@ -37,7 +43,7 @@ from pydantic import BaseModel, Field
 
 from backend.app.database import get_db, utcnow
 from backend.app.members.common_auth import CurrentDriver, require_roles
-from backend.app.members.member_1 import as_utc, clean_plate, plate_key
+from backend.app.members.member_1 import _upcoming_counts, as_utc, clean_plate, plate_key
 from backend.app.members.member_3 import SlotType
 
 requests_router = APIRouter(prefix="/api/v1/vehicle-requests", tags=["vehicle approval"])
@@ -109,6 +115,15 @@ def clean_license(raw: str) -> str:
     if sum(ch.isdigit() for ch in value) < 3:
         raise ValueError("Enter a valid driving licence number (5-30 letters and digits).")
     return value
+
+
+def required_uploads(has_documents: bool, identity_changed: bool) -> set[str]:
+    """Files an edit must include. A vehicle without documents (e.g. one added
+    before approvals existed) needs both; a new plate or type needs new papers,
+    because the old papers are for a different vehicle."""
+    if not has_documents:
+        return {"driver_photo", "papers"}
+    return {"papers"} if identity_changed else set()
 
 
 def sniff_file_type(head: bytes) -> tuple[str, str] | None:
@@ -223,7 +238,7 @@ async def send_vehicle_request(
         if existing and existing["approval_status"] == "pending":
             raise HTTPException(status_code=409, detail=(
                 "This vehicle is already waiting for the admin's approval. "
-                "Withdraw that request first if you need to change it."))
+                "Use Edit on that request if you need to change it."))
 
         new_files = [_save(photo[0], photo[1]), _save(paper[0], paper[1])]
         now = utcnow()
@@ -262,6 +277,112 @@ async def send_vehicle_request(
         cursor.close()
         db.close()
     _remove_files(*old_files)
+    return VehicleRequestOut(id=vehicle_id, plate=plate, vehicle_type=vehicle_type.value,
+                             status="pending", license_no=license_no, submitted_at=as_utc(now))
+
+
+@requests_router.put("/{vehicle_id}", response_model=VehicleRequestOut)
+async def edit_vehicle_request(
+    vehicle_id: int,
+    user: CurrentDriver,
+    plate: Annotated[str, Form()],
+    vehicle_type: Annotated[SlotType, Form()],
+    license_no: Annotated[str, Form()],
+    driver_photo: Annotated[UploadFile | None, File()] = None,
+    papers: Annotated[UploadFile | None, File()] = None,
+) -> VehicleRequestOut:
+    """Edit a vehicle. Whatever its status, it is sent (back) to the admin as
+    pending: a waiting request is simply updated, an approved vehicle cannot be
+    booked again until the admin approves the change."""
+    try:
+        plate = clean_plate(plate)
+        license_no = clean_license(license_no)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    photo = await _read_upload(driver_photo, "driver photo", PHOTO_TYPES) if driver_photo and driver_photo.filename else None
+    paper = await _read_upload(papers, "vehicle papers", PAPERS_TYPES) if papers and papers.filename else None
+    key = plate_key(plate)
+
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    new_files: dict[str, str] = {}
+    replaced: list[str | None] = []
+    try:
+        cursor.execute("""SELECT v.id, v.plate_key, v.vehicle_type, v.approval_status,
+                                 d.vehicle_id AS has_documents, d.license_no,
+                                 d.photo_file, d.papers_file
+                          FROM vehicles v LEFT JOIN vehicle_documents d ON d.vehicle_id = v.id
+                          WHERE v.id = %s AND v.user_id = %s FOR UPDATE""", (vehicle_id, user["id"]))
+        vehicle = cursor.fetchone()
+        if vehicle is None:
+            raise HTTPException(status_code=404, detail="Vehicle not found.")
+        if vehicle["approval_status"] == "approved" and _upcoming_counts(cursor, user["id"]).get(vehicle["plate_key"], 0):
+            raise HTTPException(status_code=409, detail=(
+                "This vehicle has upcoming bookings, so it cannot be edited now. "
+                "Cancel or finish those bookings first."))
+
+        identity_changed = key != vehicle["plate_key"] or vehicle_type.value != vehicle["vehicle_type"]
+        has_documents = vehicle["has_documents"] is not None
+        sent = {"driver_photo": photo is not None, "papers": paper is not None}
+        missing = [name for name in sorted(required_uploads(has_documents, identity_changed)) if not sent[name]]
+        if missing:
+            labels = {"driver_photo": "your photo", "papers": "the vehicle's papers"}
+            reason = ("A new plate number or type needs new papers." if has_documents
+                      else "This vehicle has no documents on file yet.")
+            raise HTTPException(status_code=422, detail=(
+                f"{reason} Attach {' and '.join(labels[name] for name in missing)}."))
+        if not identity_changed and not photo and not paper and license_no == vehicle["license_no"]:
+            raise HTTPException(status_code=422, detail="Nothing was changed.")
+
+        if key != vehicle["plate_key"]:
+            cursor.execute("SELECT user_id FROM vehicles WHERE plate_key = %s AND id <> %s", (key, vehicle_id))
+            clash = cursor.fetchone()
+            if clash:
+                raise HTTPException(status_code=409, detail=(
+                    "You have already registered this vehicle." if clash["user_id"] == user["id"]
+                    else "This plate number is already registered to another account."))
+
+        if photo:
+            new_files["photo"] = _save(photo[0], photo[1])
+            replaced.append(vehicle["photo_file"])
+        if paper:
+            new_files["papers"] = _save(paper[0], paper[1])
+            replaced.append(vehicle["papers_file"])
+        now = utcnow()
+        try:
+            cursor.execute("""UPDATE vehicles SET plate = %s, plate_key = %s, vehicle_type = %s,
+                                  approval_status = 'pending', review_note = NULL,
+                                  reviewed_at = NULL, reviewed_by = NULL, updated_at = %s
+                              WHERE id = %s""", (plate, key, vehicle_type.value, now, vehicle_id))
+        except Exception as exc:  # the same plate saved twice at once
+            if getattr(exc, "errno", None) == DUPLICATE_KEY:
+                raise HTTPException(status_code=409,
+                                    detail="This plate number is already registered.") from exc
+            raise
+        if has_documents:
+            cursor.execute("""UPDATE vehicle_documents SET license_no = %s,
+                                  photo_file = COALESCE(%s, photo_file), photo_type = COALESCE(%s, photo_type),
+                                  papers_file = COALESCE(%s, papers_file), papers_type = COALESCE(%s, papers_type),
+                                  submitted_at = %s
+                              WHERE vehicle_id = %s""",
+                           (license_no, new_files.get("photo"), photo[2] if photo else None,
+                            new_files.get("papers"), paper[2] if paper else None, now, vehicle_id))
+        else:
+            cursor.execute("""INSERT INTO vehicle_documents
+                              (vehicle_id, license_no, photo_file, photo_type,
+                               papers_file, papers_type, submitted_at)
+                              VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                           (vehicle_id, license_no, new_files["photo"], photo[2],
+                            new_files["papers"], paper[2], now))
+        db.commit()
+    except Exception:
+        db.rollback()
+        _remove_files(*new_files.values())
+        raise
+    finally:
+        cursor.close()
+        db.close()
+    _remove_files(*replaced)
     return VehicleRequestOut(id=vehicle_id, plate=plate, vehicle_type=vehicle_type.value,
                              status="pending", license_no=license_no, submitted_at=as_utc(now))
 
@@ -366,6 +487,17 @@ def _review(vehicle_id: int, admin: dict, status: str, note: str | None) -> dict
         if row["approval_status"] != "pending":
             raise HTTPException(status_code=409,
                                 detail=f"This request was already {row['approval_status']}.")
+        if status == "approved":
+            # A vehicle is registered only with all its documents present.
+            cursor.execute("""SELECT license_no, photo_file, papers_file FROM vehicle_documents
+                              WHERE vehicle_id = %s""", (vehicle_id,))
+            docs = cursor.fetchone()
+            if docs is None or not docs["license_no"] or not all(
+                    docs[name] and (UPLOAD_DIR / docs[name]).is_file()
+                    for name in ("photo_file", "papers_file")):
+                raise HTTPException(status_code=409, detail=(
+                    "This vehicle cannot be approved: its driving licence no, photo or papers "
+                    "are missing. Reject it and ask the driver to send them."))
         now = utcnow()
         cursor.execute("""UPDATE vehicles SET approval_status = %s, review_note = %s,
                               reviewed_at = %s, reviewed_by = %s, updated_at = %s

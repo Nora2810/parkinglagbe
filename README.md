@@ -125,7 +125,8 @@ After you sign in, the home page shows the links for your role.
 | Method & path                                                     | Role   | Feature |
 | ----------------------------------------------------------------- | ------ | ------- |
 | `POST /api/v1/auth/register` · `login` · `logout` · `GET me`      | All    | Login and registration |
-| `GET/POST /api/v1/vehicles` · `PUT/DELETE /api/v1/vehicles/{id}`  | Driver | M1 F1: my vehicles / register (duplicate plates rejected) / edit / remove |
+| `GET /api/v1/vehicles` · `DELETE /api/v1/vehicles/{id}`          | Driver | M1 F1: my approved vehicles / remove |
+| `POST /api/v1/vehicle-requests` · `PUT /api/v1/vehicle-requests/{id}` | Driver | M1 F1: register with licence, photo and papers / edit (goes back to the admin for approval) |
 | `GET /api/v1/prebook/slots`                                       | Driver | M2 F1: free slots for a vehicle + time window, with the fee quote |
 | `POST /api/v1/prebook` · `POST /api/v1/prebook/{id}/pay`          | Driver | M2 F1: reserve (status Pending) / pre-pay (status Confirmed) |
 | `GET /api/v1/prebook/mine`                                        | Driver | M2 F1: my pending and confirmed bookings |

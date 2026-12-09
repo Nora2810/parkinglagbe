@@ -44,8 +44,10 @@
       </form>`;
     }
     return `<div class="request-actions">
-      ${r.has_documents ? `<button class="btn" type="button" data-papers="${r.id}">Open papers</button>` : '<span class="muted">No papers were attached.</span>'}
-      <button class="btn btn-primary" type="button" data-approve="${r.id}">Approve</button>
+      ${r.has_documents
+        ? `<button class="btn" type="button" data-papers="${r.id}">Open papers</button>
+           <button class="btn btn-primary" type="button" data-approve="${r.id}">Approve</button>`
+        : '<span class="muted">No papers were attached, so it cannot be approved.</span>'}
       <button class="btn btn-danger" type="button" data-reject="${r.id}">Reject…</button>
     </div>`;
   }

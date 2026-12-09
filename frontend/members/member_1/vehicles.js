@@ -8,15 +8,15 @@
 
   const form = $("vehicle-form");
   const message = $("form-message");
-  const state = { type: "Car", editingId: null, vehicles: [], requests: [] };
+  const state = { type: "Car", editingId: null, editingApproved: false, vehicles: [], requests: [] };
   const success = $("form-success");
   const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "");
 
   /* Multipart upload: Member1.api() always sends JSON, so call the shared helper directly. */
-  async function sendForm(path, formData) {
+  async function sendForm(path, formData, method = "POST") {
     let response;
     try {
-      response = await ParkingLagbeAPI.request(path, { method: "POST", body: formData, cache: "no-store" });
+      response = await ParkingLagbeAPI.request(path, { method, body: formData, cache: "no-store" });
     } catch {
       throw new Error("Cannot reach the server. Is the API running?");
     }
@@ -37,15 +37,16 @@
     $("request-list").innerHTML = state.requests.map((r) => {
       const rejected = r.status === "rejected";
       return `
-      <li class="vehicle">
+      <li class="vehicle ${r.id === state.editingId ? "is-editing" : ""}">
         <div class="vehicle-meta">
           <span class="plate">${esc(r.plate)}</span>
           <span><span class="pill">${esc(r.vehicle_type)}</span>
             <span class="pill ${rejected ? "is-rejected" : "is-pending"}">${rejected ? "Rejected" : "Waiting for approval"}</span></span>
           <span class="muted">Sent ${esc(when(r.submitted_at))}${r.license_no ? ` · Licence ${esc(r.license_no)}` : ""}</span>
-          ${rejected ? `<p class="review-note">Reason: ${esc(r.review_note || "not given")}. Fix it and send this plate again with the form.</p>` : ""}
+          ${rejected ? `<p class="review-note">Reason: ${esc(r.review_note || "not given")}. Press Edit to fix it and send it again.</p>` : ""}
         </div>
         <div class="vehicle-actions">
+          <button class="btn btn-sm" type="button" data-edit-request="${r.id}">Edit</button>
           <button class="btn btn-sm btn-danger" type="button" data-withdraw="${r.id}">${rejected ? "Remove" : "Withdraw"}</button>
         </div>
       </li>`;
@@ -93,32 +94,48 @@
     renderRequests();
   }
 
-  function startEdit(vehicle) {
+  /* Edit works on a request that is still waiting (or was rejected) and on an
+     approved vehicle. Either way the change goes to the admin: an approved
+     vehicle cannot be booked again until the admin approves it. */
+  function startEdit(vehicle, approved) {
     state.editingId = vehicle.id;
+    state.editingApproved = approved;
     state.type = vehicle.vehicle_type;
     $("plate").value = vehicle.plate;
-    $("form-title").textContent = "Edit vehicle";
-    $("save").textContent = "Save changes";
+    $("license").value = vehicle.license_no || "";
+    $("driver-photo").value = "";
+    $("papers").value = "";
+    $("form-title").textContent = approved ? "Edit vehicle" : "Edit request";
+    $("save").textContent = "Send changes for approval";
     $("cancel-edit").hidden = false;
-    $("papers-fields").hidden = true;
+    $("files-hint").hidden = false;
+    const note = $("edit-note");
+    note.textContent = approved
+      ? "Saving sends this vehicle to the admin again. You cannot book with it until the admin approves the change."
+      : "Your changes are sent to the admin with this request.";
+    note.hidden = false;
     message.textContent = "";
     success.hidden = true;
     renderTypes();
     renderList();
+    renderRequests();
     $("plate").focus();
   }
 
   function resetForm() {
     state.editingId = null;
+    state.editingApproved = false;
     $("plate").value = "";
     $("form-title").textContent = "Add a vehicle";
     $("save").textContent = "Send for approval";
     $("cancel-edit").hidden = true;
-    $("papers-fields").hidden = false;
+    $("files-hint").hidden = true;
+    $("edit-note").hidden = true;
     $("license").value = "";
     $("driver-photo").value = "";
     $("papers").value = "";
     renderList();
+    renderRequests();
   }
   $("cancel-edit").addEventListener("click", () => { message.textContent = ""; resetForm(); });
 
@@ -131,32 +148,32 @@
     const editing = state.editingId !== null;
     const photo = $("driver-photo").files[0];
     const papers = $("papers").files[0];
-    if (!editing) {
-      const missing = $("license").value.trim().length < 5 ? ["license", "Enter your driving licence number."]
-        : !photo ? ["driver-photo", "Attach a photo of yourself."]
-          : !papers ? ["papers", "Attach the vehicle's papers."] : null;
-      if (missing) { message.textContent = missing[1]; $(missing[0]).focus(); return; }
-      const tooBig = [photo, papers].find((file) => file.size > 5 * 1024 * 1024);
-      if (tooBig) { message.textContent = `${tooBig.name} is larger than 5 MB.`; return; }
-    }
+    // Registering needs every document; an edit may keep the files already sent
+    // (the server says when new papers are needed, e.g. for a new plate).
+    const missing = $("license").value.trim().length < 5 ? ["license", "Enter your driving licence number."]
+      : !editing && !photo ? ["driver-photo", "Attach a photo of yourself."]
+        : !editing && !papers ? ["papers", "Attach the vehicle's papers."] : null;
+    if (missing) { message.textContent = missing[1]; $(missing[0]).focus(); return; }
+    const tooBig = [photo, papers].find((file) => file && file.size > 5 * 1024 * 1024);
+    if (tooBig) { message.textContent = `${tooBig.name} is larger than 5 MB.`; return; }
     const button = $("save");
     button.disabled = true;
     try {
+      const form = new FormData();
+      form.append("plate", plate);
+      form.append("vehicle_type", state.type);
+      form.append("license_no", $("license").value.trim());
+      if (photo) form.append("driver_photo", photo);
+      if (papers) form.append("papers", papers);
       if (editing) {
-        await api(`/api/v1/vehicles/${state.editingId}`, {
-          method: "PUT", body: JSON.stringify({ plate, vehicle_type: state.type }),
-        });
+        await sendForm(`/api/v1/vehicle-requests/${state.editingId}`, form, "PUT");
+        success.textContent = `Your changes to ${plate.toUpperCase()} were sent to the system admin. `
+          + "You can book with it once they are approved.";
       } else {
-        const form = new FormData();
-        form.append("plate", plate);
-        form.append("vehicle_type", state.type);
-        form.append("license_no", $("license").value.trim());
-        form.append("driver_photo", photo);
-        form.append("papers", papers);
         await sendForm("/api/v1/vehicle-requests", form);
         success.textContent = `${plate.toUpperCase()} was sent to the system admin. You can book with it once it is approved.`;
-        success.hidden = false;
       }
+      success.hidden = false;
       resetForm();
       await load();
     } catch (error) {
@@ -167,6 +184,11 @@
   });
 
   $("request-list").addEventListener("click", async (e) => {
+    const editId = e.target.closest("[data-edit-request]")?.dataset.editRequest;
+    if (editId) {
+      startEdit(state.requests.find((r) => r.id === Number(editId)), false);
+      return;
+    }
     const id = e.target.closest("[data-withdraw]")?.dataset.withdraw;
     if (!id) return;
     const request = state.requests.find((r) => r.id === Number(id));
@@ -174,6 +196,7 @@
     message.textContent = "";
     try {
       await api(`/api/v1/vehicle-requests/${request.id}`, { method: "DELETE" });
+      if (state.editingId === request.id) resetForm();
       await load();
     } catch (error) {
       message.textContent = error.message;
@@ -184,7 +207,7 @@
     const editId = e.target.closest("[data-edit]")?.dataset.edit;
     const removeId = e.target.closest("[data-remove]")?.dataset.remove;
     if (editId) {
-      startEdit(state.vehicles.find((v) => v.id === Number(editId)));
+      startEdit(state.vehicles.find((v) => v.id === Number(editId)), true);
     } else if (removeId) {
       const vehicle = state.vehicles.find((v) => v.id === Number(removeId));
       if (!window.confirm(`Remove ${vehicle.plate} from your account?`)) return;
