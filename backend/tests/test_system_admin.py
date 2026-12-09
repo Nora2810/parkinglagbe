@@ -3,7 +3,8 @@
 import pytest
 
 from backend.app.members.system_admin import (
-    PAPERS_TYPES, PHOTO_TYPES, clean_license, required_uploads, sniff_file_type,
+    FILE_PART_BYTES, PAPERS_TYPES, PHOTO_TYPES, clean_license, required_uploads,
+    sniff_file_type, split_parts,
 )
 
 
@@ -50,3 +51,17 @@ def test_pdf_allowed_for_papers_but_not_photo():
 ])
 def test_edit_required_uploads(has_documents, identity_changed, needed):
     assert required_uploads(has_documents, identity_changed) == needed
+
+
+@pytest.mark.parametrize("size", [1, 300, FILE_PART_BYTES - 1, FILE_PART_BYTES, FILE_PART_BYTES + 1,
+                                  5 * 1024 * 1024])
+def test_files_are_split_into_small_parts_and_rejoin_exactly(size):
+    data = bytes(range(256)) * (size // 256) + bytes(range(size % 256))
+    parts = split_parts(data)
+    assert b"".join(parts) == data
+    assert all(0 < len(part) <= FILE_PART_BYTES for part in parts)
+    assert len(parts) == -(-size // FILE_PART_BYTES)
+
+
+def test_empty_file_is_one_empty_part():
+    assert split_parts(b"") == [b""]

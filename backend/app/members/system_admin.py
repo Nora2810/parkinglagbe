@@ -24,9 +24,13 @@ The admin can only approve a vehicle whose licence no, photo and papers are
 all on file. Editing an approved vehicle makes it pending again, so it cannot
 be booked until the admin approves the change.
 
-Uploaded files are kept in backend/uploads/vehicle_documents/ under random
-names. That folder is not served as a static site: files are only readable
-through the admin endpoint above. Password hashes are never returned.
+Uploaded files are kept in the database (table vehicle_file_parts, split into
+256 KB parts so any MySQL/TiDB packet limit is fine), so every server that uses
+the shared database can show and approve them. Files sent before that were saved
+in backend/uploads/vehicle_documents/ on the computer that received them; they
+are copied into the database when that computer's server starts, and are still
+read from disk as a fallback. Files are only readable through the admin endpoint
+above. Password hashes are never returned.
 """
 
 from __future__ import annotations
@@ -38,7 +42,6 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
-from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from backend.app.database import get_db, utcnow
@@ -53,6 +56,8 @@ CurrentAdmin = Annotated[dict, Depends(require_roles("admin"))]
 
 UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads" / "vehicle_documents"
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+FILE_PART_BYTES = 256 * 1024
+FILE_KINDS = ("photo", "papers")
 DUPLICATE_KEY = 1062
 
 # File signatures we accept; the extension and stored type come from the bytes,
@@ -95,10 +100,31 @@ def ensure_admin_schema() -> None:
             papers_file VARCHAR(80) NOT NULL, papers_type VARCHAR(40) NOT NULL,
             submitted_at DATETIME NOT NULL,
             FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE CASCADE)""")
+        cursor.execute("""CREATE TABLE IF NOT EXISTS vehicle_file_parts (
+            vehicle_id INT NOT NULL, kind VARCHAR(10) NOT NULL, part SMALLINT NOT NULL,
+            data MEDIUMBLOB NOT NULL,
+            PRIMARY KEY (vehicle_id, kind, part),
+            FOREIGN KEY (vehicle_id) REFERENCES vehicles(id) ON DELETE CASCADE)""")
         db.commit()
+        _copy_disk_files_to_db(db, cursor)
     finally:
         cursor.close()
         db.close()
+
+
+def _copy_disk_files_to_db(db, cursor) -> None:
+    """Move documents that were saved on this computer's disk into the database,
+    so admins on other computers can see and approve them."""
+    cursor.execute("SELECT DISTINCT vehicle_id, kind FROM vehicle_file_parts")
+    stored = set(cursor.fetchall())
+    cursor.execute("SELECT vehicle_id, photo_file, papers_file FROM vehicle_documents")
+    for vehicle_id, photo_name, papers_name in cursor.fetchall():
+        for kind, name in (("photo", photo_name), ("papers", papers_name)):
+            path = _disk_file(name)
+            if (vehicle_id, kind) in stored or path is None:
+                continue
+            _store_file(cursor, vehicle_id, kind, path.read_bytes())
+            db.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -124,6 +150,11 @@ def required_uploads(has_documents: bool, identity_changed: bool) -> set[str]:
     if not has_documents:
         return {"driver_photo", "papers"}
     return {"papers"} if identity_changed else set()
+
+
+def split_parts(data: bytes, size: int = FILE_PART_BYTES) -> list[bytes]:
+    """A file cut into database rows of at most `size` bytes, in order."""
+    return [data[start:start + size] for start in range(0, len(data), size)] or [b""]
 
 
 def sniff_file_type(head: bytes) -> tuple[str, str] | None:
@@ -154,27 +185,53 @@ async def _read_upload(upload: UploadFile, label: str, allowed: set[str]) -> tup
     return data, sniffed[0], sniffed[1]
 
 
-def _save(data: bytes, extension: str) -> str:
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    name = f"{uuid.uuid4().hex}{extension}"
-    (UPLOAD_DIR / name).write_bytes(data)
-    return name
+def _new_name(extension: str) -> str:
+    return f"{uuid.uuid4().hex}{extension}"
+
+
+def _store_file(cursor, vehicle_id: int, kind: str, data: bytes) -> None:
+    """Save (or replace) a vehicle's photo or papers in the database."""
+    cursor.execute("DELETE FROM vehicle_file_parts WHERE vehicle_id = %s AND kind = %s",
+                   (vehicle_id, kind))
+    for number, chunk in enumerate(split_parts(data)):
+        cursor.execute("""INSERT INTO vehicle_file_parts (vehicle_id, kind, part, data)
+                          VALUES (%s, %s, %s, %s)""", (vehicle_id, kind, number, chunk))
+
+
+def _stored_kinds(cursor, vehicle_id: int, names: dict[str, str | None]) -> set[str]:
+    """Which of photo/papers this vehicle has, in the database or (older files) on disk."""
+    cursor.execute("SELECT DISTINCT kind FROM vehicle_file_parts WHERE vehicle_id = %s", (vehicle_id,))
+    kinds = {row["kind"] if isinstance(row, dict) else row[0] for row in cursor.fetchall()}
+    return kinds | {kind for kind, name in names.items() if _disk_file(name)}
+
+
+def _load_file(cursor, vehicle_id: int, kind: str, name: str | None) -> bytes | None:
+    cursor.execute("""SELECT data FROM vehicle_file_parts WHERE vehicle_id = %s AND kind = %s
+                      ORDER BY part""", (vehicle_id, kind))
+    rows = cursor.fetchall()
+    if rows:
+        return b"".join(bytes(row["data"] if isinstance(row, dict) else row[0]) for row in rows)
+    path = _disk_file(name)
+    return path.read_bytes() if path else None
+
+
+def _disk_file(name: str | None) -> Path | None:
+    """An older upload kept on this computer's disk, if it is here."""
+    if not name:
+        return None
+    path = (UPLOAD_DIR / name).resolve()
+    return path if path.parent == UPLOAD_DIR.resolve() and path.is_file() else None
 
 
 def _remove_files(*names: str | None) -> None:
+    """Delete older uploads from disk once the database no longer needs them."""
     for name in names:
-        if name:
+        path = _disk_file(name)
+        if path:
             try:
-                (UPLOAD_DIR / name).unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
             except OSError:
                 pass
-
-
-def _stored_path(name: str) -> Path:
-    path = (UPLOAD_DIR / name).resolve()
-    if path.parent != UPLOAD_DIR.resolve() or not path.is_file():
-        raise HTTPException(status_code=404, detail="File not found.")
-    return path
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +280,6 @@ async def send_vehicle_request(
 
     db = get_db()
     cursor = db.cursor(dictionary=True)
-    new_files: list[str] = []
     old_files: tuple[str | None, str | None] = (None, None)
     try:
         cursor.execute("""SELECT v.id, v.user_id, v.approval_status, d.photo_file, d.papers_file
@@ -240,7 +296,7 @@ async def send_vehicle_request(
                 "This vehicle is already waiting for the admin's approval. "
                 "Use Edit on that request if you need to change it."))
 
-        new_files = [_save(photo[0], photo[1]), _save(paper[0], paper[1])]
+        new_files = [_new_name(photo[1]), _new_name(paper[1])]
         now = utcnow()
         if existing:  # a rejected request for this plate: send it again with new papers
             vehicle_id = existing["id"]
@@ -268,10 +324,11 @@ async def send_vehicle_request(
                            papers_file, papers_type, submitted_at)
                           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                        (vehicle_id, license_no, new_files[0], photo[2], new_files[1], paper[2], now))
+        _store_file(cursor, vehicle_id, "photo", photo[0])
+        _store_file(cursor, vehicle_id, "papers", paper[0])
         db.commit()
     except Exception:
         db.rollback()
-        _remove_files(*new_files)
         raise
     finally:
         cursor.close()
@@ -343,10 +400,10 @@ async def edit_vehicle_request(
                     else "This plate number is already registered to another account."))
 
         if photo:
-            new_files["photo"] = _save(photo[0], photo[1])
+            new_files["photo"] = _new_name(photo[1])
             replaced.append(vehicle["photo_file"])
         if paper:
-            new_files["papers"] = _save(paper[0], paper[1])
+            new_files["papers"] = _new_name(paper[1])
             replaced.append(vehicle["papers_file"])
         now = utcnow()
         try:
@@ -374,10 +431,13 @@ async def edit_vehicle_request(
                               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                            (vehicle_id, license_no, new_files["photo"], photo[2],
                             new_files["papers"], paper[2], now))
+        if photo:
+            _store_file(cursor, vehicle_id, "photo", photo[0])
+        if paper:
+            _store_file(cursor, vehicle_id, "papers", paper[0])
         db.commit()
     except Exception:
         db.rollback()
-        _remove_files(*new_files.values())
         raise
     finally:
         cursor.close()
@@ -414,6 +474,7 @@ def withdraw_vehicle_request(vehicle_id: int, user: CurrentDriver) -> Response:
         row = cursor.fetchone()
         if row is None or row["approval_status"] == "approved":
             raise HTTPException(status_code=404, detail="Request not found.")
+        cursor.execute("DELETE FROM vehicle_file_parts WHERE vehicle_id = %s", (vehicle_id,))
         cursor.execute("DELETE FROM vehicles WHERE id = %s", (vehicle_id,))
         db.commit()
     except Exception:
@@ -492,9 +553,9 @@ def _review(vehicle_id: int, admin: dict, status: str, note: str | None) -> dict
             cursor.execute("""SELECT license_no, photo_file, papers_file FROM vehicle_documents
                               WHERE vehicle_id = %s""", (vehicle_id,))
             docs = cursor.fetchone()
-            if docs is None or not docs["license_no"] or not all(
-                    docs[name] and (UPLOAD_DIR / docs[name]).is_file()
-                    for name in ("photo_file", "papers_file")):
+            if docs is None or not docs["license_no"] or _stored_kinds(
+                    cursor, vehicle_id,
+                    {kind: docs[f"{kind}_file"] for kind in FILE_KINDS}) != set(FILE_KINDS):
                 raise HTTPException(status_code=409, detail=(
                     "This vehicle cannot be approved: its driving licence no, photo or papers "
                     "are missing. Reject it and ask the driver to send them."))
@@ -525,23 +586,26 @@ def reject_vehicle(vehicle_id: int, payload: RejectIn, admin: CurrentAdmin) -> d
 
 @admin_router.get("/vehicle-requests/{vehicle_id}/files/{kind}")
 def vehicle_request_file(vehicle_id: int, kind: Literal["photo", "papers"],
-                         _: CurrentAdmin) -> FileResponse:
+                         _: CurrentAdmin) -> Response:
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
         cursor.execute("""SELECT photo_file, photo_type, papers_file, papers_type
                           FROM vehicle_documents WHERE vehicle_id = %s""", (vehicle_id,))
         row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="No documents for this vehicle.")
+        name, media_type = row[f"{kind}_file"], row[f"{kind}_type"]
+        data = _load_file(cursor, vehicle_id, kind, name)
     finally:
         cursor.close()
         db.close()
-    if row is None:
-        raise HTTPException(status_code=404, detail="No documents for this vehicle.")
-    name, media_type = row[f"{kind}_file"], row[f"{kind}_type"]
-    return FileResponse(_stored_path(name), media_type=media_type,
-                        headers={"Cache-Control": "private, no-store",
-                                 "X-Content-Type-Options": "nosniff",
-                                 "Content-Disposition": f'inline; filename="{kind}{os.path.splitext(name)[1]}"'})
+    if data is None:
+        raise HTTPException(status_code=404, detail="File not found.")
+    return Response(content=data, media_type=media_type,
+                    headers={"Cache-Control": "private, no-store",
+                             "X-Content-Type-Options": "nosniff",
+                             "Content-Disposition": f'inline; filename="{kind}{os.path.splitext(name)[1]}"'})
 
 
 # ---------------------------------------------------------------------------
