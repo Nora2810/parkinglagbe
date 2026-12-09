@@ -8,10 +8,11 @@ from decimal import Decimal
 
 import pytest
 from fastapi import HTTPException
-from pydantic import ValidationError
 
 from backend.app.members.member_1 import (
-    VehicleIn,
+    PAYMENT_WINDOW,
+    payment_due_at,
+    payment_seconds_left,
     billed_hours,
     clean_plate,
     fee_breakdown,
@@ -43,14 +44,6 @@ def test_plate_key_ignores_case_spaces_and_hyphens():
     assert plate_key("AB 12") != plate_key("AB 13")
 
 
-def test_vehicle_in_validates_plate_and_type():
-    assert VehicleIn(plate=" ab 12 ", vehicle_type="Car").plate == "AB 12"
-    with pytest.raises(ValidationError):
-        VehicleIn(plate="AB 12", vehicle_type="Truck")
-    with pytest.raises(ValidationError):
-        VehicleIn(plate="!", vehicle_type="Car")
-
-
 # ---- Module 2 F1: fee calculation -------------------------------------------
 
 def test_billed_hours_rounds_up_with_one_hour_minimum():
@@ -80,3 +73,17 @@ def test_validate_duration_caps_at_24_hours():
     with pytest.raises(HTTPException) as error:
         validate_duration(START, at(hours=24, minutes=1))
     assert error.value.status_code == 422
+
+
+def test_payment_deadline_is_five_minutes_after_reserving():
+    reserved = datetime(2026, 12, 10, 9, 0, 0)
+    assert PAYMENT_WINDOW == timedelta(minutes=5)
+    assert payment_due_at(reserved) == datetime(2026, 12, 10, 9, 5, 0)
+
+
+def test_payment_seconds_left_counts_down_and_stops_at_zero():
+    reserved = datetime(2026, 12, 10, 9, 0, 0)
+    assert payment_seconds_left(reserved, reserved) == 300
+    assert payment_seconds_left(reserved, reserved + timedelta(seconds=299, milliseconds=500)) == 1
+    assert payment_seconds_left(reserved, reserved + timedelta(minutes=5)) == 0
+    assert payment_seconds_left(reserved, reserved + timedelta(hours=1)) == 0

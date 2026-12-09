@@ -45,6 +45,8 @@
           <div class="seg" id="types" role="radiogroup" aria-label="Vehicle type"></div>
         </div>
 
+        <p class="notice is-warn" id="edit-note" hidden></p>
+
         <div id="papers-fields">
           <label class="field">
             <span class="lbl">DRIVING LICENCE NO.</span>
@@ -60,6 +62,8 @@
             <input id="papers" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>
             <span class="muted">Registration certificate (blue book): a photo or PDF, up to 5 MB.</span>
           </label>
+          <p class="muted" id="files-hint" hidden>Leave the files empty to keep the ones you already sent.
+            A new plate number or type needs new papers.</p>
         </div>
 
         <p class="form-message" id="form-message" role="alert"></p>
@@ -93,6 +97,6 @@
 
   <script src="../../core/api.js"></script>
   <script src="shared.js"></script>
-  <script src="vehicles.js?v=2"></script>
+  <script src="vehicles.js?v=3"></script>
 </body>
 </html>

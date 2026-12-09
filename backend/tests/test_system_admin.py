@@ -1,9 +1,9 @@
-"""System admin: licence number cleaning and upload type detection."""
+"""System admin: licence number cleaning, upload type detection, edit rules."""
 
 import pytest
 
 from backend.app.members.system_admin import (
-    PAPERS_TYPES, PHOTO_TYPES, clean_license, sniff_file_type,
+    PAPERS_TYPES, PHOTO_TYPES, clean_license, required_uploads, sniff_file_type,
 )
 
 
@@ -40,3 +40,13 @@ def test_sniff_rejects_other_files(head):
 def test_pdf_allowed_for_papers_but_not_photo():
     assert "application/pdf" in PAPERS_TYPES
     assert "application/pdf" not in PHOTO_TYPES
+
+
+@pytest.mark.parametrize("has_documents, identity_changed, needed", [
+    (True, False, set()),                         # only the licence no changed: no files needed
+    (True, True, {"papers"}),                     # new plate or type: new papers
+    (False, False, {"driver_photo", "papers"}),   # vehicle with no documents yet: both
+    (False, True, {"driver_photo", "papers"}),
+])
+def test_edit_required_uploads(has_documents, identity_changed, needed):
+    assert required_uploads(has_documents, identity_changed) == needed

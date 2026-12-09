@@ -11,6 +11,30 @@
   const resultEmpty = $("result-empty");
   const state = { vehicles: [], window: null, slots: [], quote: null, chosen: null, mine: [] };
 
+  /* ------------------------------------------------- 5-minute payment deadline */
+  // The server says how many seconds are left; counting from our own clock
+  // avoids trouble when the computer's clock is off.
+  const deadlineOf = (b) => (b.payment_seconds_left == null ? null : Date.now() + b.payment_seconds_left * 1000);
+  const clock = (ms) => {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+  const reloaded = new Set(); // bookings we already refreshed the list for
+
+  function tick() {
+    let reload = false;
+    document.querySelectorAll("[data-deadline]").forEach((el) => {
+      const left = Number(el.dataset.deadline) - Date.now();
+      el.textContent = clock(left);
+      if (left > 0) return;
+      const id = Number(el.dataset.booking);
+      if (el.id === "pay-left") renderExpired(id);
+      if (!reloaded.has(id)) { reloaded.add(id); reload = true; }
+    });
+    if (reload) loadMine().catch(() => {});
+  }
+  setInterval(tick, 1000);
+
   /* ------------------------------------------------------------- form setup */
 
   function defaultWindow() {
@@ -89,7 +113,8 @@
       <div class="actions">
         <button class="btn btn-primary" id="reserve" type="button" ${state.chosen ? "" : "disabled"}>
           Reserve slot and continue to payment</button>
-      </div>`);
+      </div>
+      <p class="muted">After you reserve, you have 5 minutes to pay or the booking is cancelled.</p>`);
   }
 
   function renderPayment(booking) {
@@ -104,7 +129,10 @@
         </div>
       </div>
       <p><span class="pill is-pending">Pending</span>
-        <span class="muted"> Booking #${booking.id} is held for you until you pay.</span></p>
+        <span class="muted"> Booking #${booking.id} is held for you for 5 minutes.</span></p>
+      ${booking._deadline ? `<p class="notice is-warn" id="pay-timer">Pay within
+        <strong class="timer" id="pay-left" data-booking="${booking.id}" data-deadline="${booking._deadline}">${esc(clock(booking._deadline - Date.now()))}</strong>
+        or this booking is cancelled and the slot is released.</p>` : ""}
       ${fee ? feeTable(fee, "Amount due") : `<p class="notice is-warn">The fee for this booking could not be calculated.
         Register this vehicle under <a href="vehicles.html">My vehicles</a> first.</p>`}
       <div class="field" style="margin-top:14px">
@@ -120,6 +148,13 @@
         <button class="btn btn-primary" id="pay" type="button" data-booking="${booking.id}" data-method="Card"
           ${fee ? "" : "disabled"}>Pay ${fee ? esc(money(fee.amount, fee.currency)) : ""}</button>
       </div>`);
+  }
+
+  function renderExpired(id) {
+    show("Payment time ran out", `
+      <p class="notice is-warn">You did not pay within 5 minutes, so booking #${id} was
+        <strong>cancelled</strong> and the slot is free again.</p>
+      <div class="actions"><button class="btn btn-primary" id="book-another" type="button">Book again</button></div>`);
   }
 
   function renderDone(booking) {
@@ -199,6 +234,7 @@
       const booking = await api("/api/v1/prebook", {
         method: "POST", body: JSON.stringify({ ...state.window, slot_id: state.chosen }),
       });
+      booking._deadline = deadlineOf(booking);
       renderPayment(booking);
       await loadMine();
       loadVehicles().catch(() => {}); // refresh upcoming-booking counts
@@ -225,6 +261,7 @@
     } catch (error) {
       note.textContent = error.message;
       button.disabled = false;
+      if (error.status === 409) loadMine().catch(() => {}); // e.g. the 5 minutes ran out
     }
   }
 
@@ -244,6 +281,8 @@
         <div>
           <span class="pill is-${esc(b.status)}">${b.status === "confirmed" ? "Confirmed" : "Pending"}</span>
           ${b.status === "pending" ? `<button class="btn btn-sm btn-primary" type="button" data-resume="${b.id}">Pay now</button>` : ""}
+          ${b._deadline ? `<span class="muted timer-note">Pay within <strong class="timer" data-booking="${b.id}"
+            data-deadline="${b._deadline}">${esc(clock(b._deadline - Date.now()))}</strong></span>` : ""}
         </div>
       </li>`).join("");
   }
@@ -257,6 +296,7 @@
 
   async function loadMine() {
     state.mine = (await api("/api/v1/prebook/mine")).bookings;
+    state.mine.forEach((b) => { b._deadline = deadlineOf(b); });
     renderMine();
   }
 

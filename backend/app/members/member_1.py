@@ -1,16 +1,22 @@
 """Nuzhat Tabassum Nora (23201263): Module 1 F1 and Module 2 F1.
 
 Module 1 F1 - Vehicle Registration (driver)
-    GET    /api/v1/vehicles          my vehicles
-    POST   /api/v1/vehicles          register a vehicle (plate + type)
-    PUT    /api/v1/vehicles/{id}     edit plate / type
-    DELETE /api/v1/vehicles/{id}     remove a vehicle
+    GET    /api/v1/vehicles          my approved vehicles (the ones that can be booked)
+    DELETE /api/v1/vehicles/{id}     remove an approved vehicle
+
+    Registering and editing go through the "My Vehicles" page only, which uses
+    the vehicle request routes (system_admin.py):
+    POST   /api/v1/vehicle-requests        register: plate, type, licence, photo, papers
+    PUT    /api/v1/vehicle-requests/{id}   edit; the vehicle goes back to the admin
+    A vehicle is registered only after the admin approves it with all its
+    documents. Editing a vehicle that is still waiting just updates the request;
+    editing an approved vehicle sends it back for approval, and it cannot be
+    booked until the admin approves it again.
 
     A plate number belongs to exactly one account. Plates are compared with
     case, spaces and hyphens ignored, so "dhaka-metro-ga-11-1234" and
     "DHAKA METRO GA 11 1234" are the same vehicle. A vehicle with upcoming
-    bookings cannot be removed, and its plate or type cannot be changed,
-    because bookings point at the plate.
+    bookings cannot be removed or edited, because bookings point at the plate.
 
 Module 2 F1 - Slot Pre-Booking (driver)
     GET    /api/v1/prebook/slots     free slots for a vehicle + window, with the fee quote
@@ -22,6 +28,13 @@ Module 2 F1 - Slot Pre-Booking (driver)
     duration is rounded up to whole hours (minimum 1). The booking stays
     "pending" until the pre-payment is verified.
 
+    Payment deadline: a pre-booking must be paid within 5 minutes of reserving
+    it. After that it is cancelled automatically and the slot is free again.
+    A background check runs every few seconds (prebooking_expiry_loop, started
+    in main.py) so every page sees the slot freed, and the pre-booking routes
+    also cancel overdue bookings themselves before they look at slots. Paying
+    after the deadline is refused.
+
 Host rates (needed by the fee calculation)
     GET/PUT /api/v1/host/rates       hourly rate per vehicle type + slot type
 
@@ -32,15 +45,17 @@ it, and call mark_booking_paid() from its payment-status callback.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import math
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.database import assign_booking_owner, get_db, utcnow
 from backend.app.members.common_auth import CurrentDriver
@@ -60,8 +75,11 @@ rates_router = APIRouter(prefix="/api/v1/host/rates", tags=["host rates"])
 
 CURRENCY = "BDT"
 MAX_BOOKING_HOURS = 24
+PAYMENT_WINDOW = timedelta(minutes=5)  # time to pay after reserving, else auto-cancelled
+EXPIRY_CHECK_SECONDS = 15              # how often the background check runs
+
+logger = logging.getLogger(__name__)
 PREPAYMENT_METHODS = ("Card", "Online")
-DUPLICATE_KEY = 1062
 
 # Starting rates (BDT per hour) so fees work before the host configures anything.
 DEFAULT_RATES = {"Car": 60, "Bike": 20, "Electric": 70, "Handicap": 40}
@@ -162,6 +180,16 @@ def validate_duration(start_at: datetime, end_at: datetime) -> None:
                             detail=f"A booking can be at most {MAX_BOOKING_HOURS} hours long.")
 
 
+def payment_due_at(reserved_at: datetime) -> datetime:
+    """When an unpaid pre-booking is cancelled."""
+    return reserved_at + PAYMENT_WINDOW
+
+
+def payment_seconds_left(reserved_at: datetime, now: datetime) -> int:
+    """Whole seconds left to pay (rounded up), never below 0."""
+    return max(0, math.ceil((payment_due_at(reserved_at) - now).total_seconds()))
+
+
 def as_utc(value: datetime | None) -> datetime | None:
     """Stored datetimes are naive UTC; tag them so browsers show local time."""
     return None if value is None else value.replace(tzinfo=timezone.utc)
@@ -172,20 +200,11 @@ def as_utc(value: datetime | None) -> datetime | None:
 # ---------------------------------------------------------------------------
 
 
-class VehicleIn(BaseModel):
-    plate: str
-    vehicle_type: SlotType
-
-    @field_validator("plate")
-    @classmethod
-    def _plate(cls, value: str) -> str:
-        return clean_plate(value)
-
-
 class VehicleOut(BaseModel):
     id: int
     plate: str
     vehicle_type: SlotType
+    license_no: str | None = None   # from the papers sent with the vehicle (pre-fills Edit)
     upcoming_bookings: int = 0
 
 
@@ -203,6 +222,7 @@ def _upcoming_counts(cursor, user_id: int) -> dict[str, int]:
 def _vehicle_out(row: dict, counts: dict[str, int]) -> VehicleOut:
     return VehicleOut(id=row["id"], plate=row["plate"],
                       vehicle_type=SlotType(row["vehicle_type"]),
+                      license_no=row.get("license_no"),
                       upcoming_bookings=counts.get(row["plate_key"], 0))
 
 
@@ -216,97 +236,18 @@ def _own_vehicle(cursor, vehicle_id: int, user_id: int) -> dict:
     return row
 
 
-def _duplicate_plate(mine: bool) -> HTTPException:
-    return HTTPException(status_code=409, detail=(
-        "You have already registered this vehicle." if mine
-        else "This plate number is already registered to another account."))
-
-
 @vehicles_router.get("")
 def list_vehicles(user: CurrentDriver) -> dict:
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute("""SELECT id, plate, plate_key, vehicle_type FROM vehicles
-                          WHERE user_id = %s AND approval_status = 'approved'
-                          ORDER BY created_at, id""", (user["id"],))
+        cursor.execute("""SELECT v.id, v.plate, v.plate_key, v.vehicle_type, d.license_no
+                          FROM vehicles v LEFT JOIN vehicle_documents d ON d.vehicle_id = v.id
+                          WHERE v.user_id = %s AND v.approval_status = 'approved'
+                          ORDER BY v.created_at, v.id""", (user["id"],))
         rows = list(cursor.fetchall())
         counts = _upcoming_counts(cursor, user["id"])
         return {"vehicles": [_vehicle_out(row, counts) for row in rows]}
-    finally:
-        cursor.close()
-        db.close()
-
-
-@vehicles_router.post("", response_model=VehicleOut, status_code=201)
-def register_vehicle(payload: VehicleIn, user: CurrentDriver) -> VehicleOut:
-    key = plate_key(payload.plate)
-    db = get_db()
-    cursor = db.cursor(dictionary=True)
-    try:
-        cursor.execute("SELECT user_id FROM vehicles WHERE plate_key = %s", (key,))
-        existing = cursor.fetchone()
-        if existing:
-            raise _duplicate_plate(existing["user_id"] == user["id"])
-        now = utcnow()
-        try:
-            cursor.execute("""INSERT INTO vehicles
-                              (user_id, plate, plate_key, vehicle_type, approval_status,
-                               created_at, updated_at)
-                              VALUES (%s, %s, %s, %s, 'pending', %s, %s)""",
-                           (user["id"], payload.plate, key, payload.vehicle_type.value, now, now))
-        except Exception as exc:  # two drivers registering the same plate at once
-            if getattr(exc, "errno", None) == DUPLICATE_KEY:
-                raise _duplicate_plate(False) from exc
-            raise
-        vehicle_id = cursor.lastrowid
-        db.commit()
-        return VehicleOut(id=vehicle_id, plate=payload.plate, vehicle_type=payload.vehicle_type)
-    except Exception:
-        db.rollback()
-        raise
-    finally:
-        cursor.close()
-        db.close()
-
-
-@vehicles_router.put("/{vehicle_id}", response_model=VehicleOut)
-def edit_vehicle(vehicle_id: int, payload: VehicleIn, user: CurrentDriver) -> VehicleOut:
-    key = plate_key(payload.plate)
-    db = get_db()
-    cursor = db.cursor(dictionary=True)
-    try:
-        vehicle = _own_vehicle(cursor, vehicle_id, user["id"])
-        counts = _upcoming_counts(cursor, user["id"])
-        identity_changed = (key != vehicle["plate_key"]
-                            or payload.vehicle_type.value != vehicle["vehicle_type"])
-        if identity_changed:
-            raise HTTPException(status_code=409, detail=(
-                "An approved vehicle's plate number and type cannot be changed. Remove it and "
-                "send a new request with its papers for the admin to approve."))
-        if identity_changed and counts.get(vehicle["plate_key"], 0):
-            raise HTTPException(status_code=409, detail=(
-                "This vehicle has upcoming bookings, so its plate number and type cannot "
-                "be changed. Cancel or finish those bookings first."))
-        cursor.execute("SELECT id, user_id FROM vehicles WHERE plate_key = %s AND id <> %s",
-                       (key, vehicle_id))
-        clash = cursor.fetchone()
-        if clash:
-            raise _duplicate_plate(clash["user_id"] == user["id"])
-        try:
-            cursor.execute("""UPDATE vehicles SET plate = %s, plate_key = %s, vehicle_type = %s,
-                              updated_at = %s WHERE id = %s""",
-                           (payload.plate, key, payload.vehicle_type.value, utcnow(), vehicle_id))
-        except Exception as exc:
-            if getattr(exc, "errno", None) == DUPLICATE_KEY:
-                raise _duplicate_plate(False) from exc
-            raise
-        db.commit()
-        return VehicleOut(id=vehicle_id, plate=payload.plate, vehicle_type=payload.vehicle_type,
-                          upcoming_bookings=counts.get(key, 0))
-    except Exception:
-        db.rollback()
-        raise
     finally:
         cursor.close()
         db.close()
@@ -429,7 +370,7 @@ class PaymentInfo(BaseModel):
 
 class PrebookingOut(BaseModel):
     id: int
-    status: str  # pending / confirmed (/ cancelled by Member 4's feature)
+    status: str  # pending / confirmed / cancelled (not paid in time, or Member 4's feature)
     vehicle_plate: str
     slot_id: int
     slot_code: str
@@ -440,6 +381,9 @@ class PrebookingOut(BaseModel):
     end_at: datetime
     fee: FeeBreakdown | None
     payment: PaymentInfo
+    # Set while a pre-booking waits for payment: pay before this or it is cancelled.
+    payment_due_at: datetime | None = None
+    payment_seconds_left: int | None = None
 
 
 @dataclass(frozen=True)
@@ -460,6 +404,47 @@ def process_prepayment(*, booking_id: int, amount: Decimal, method: str) -> Paym
     return PaymentResult(True, f"SIM-{booking_id}-{secrets.token_hex(4).upper()}")
 
 
+EXPIRED_MESSAGE = ("You did not pay within 5 minutes, so this booking was cancelled and the "
+                   "slot was released. Please book again.")
+
+
+def expire_unpaid_prebookings(cursor) -> int:
+    """Cancel pre-bookings that were not paid within PAYMENT_WINDOW; returns how many.
+
+    Bookings made by other features (no prebooking_details row) are not touched.
+    """
+    now = utcnow()
+    cursor.execute("""UPDATE bookings b JOIN prebooking_details d ON d.booking_id = b.id
+                      SET b.status = 'cancelled', b.updated_at = %s
+                      WHERE b.status = 'pending' AND d.payment_status = 'unpaid'
+                        AND d.created_at <= %s""", (now, now - PAYMENT_WINDOW))
+    return cursor.rowcount
+
+
+def _expire_now() -> int:
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        count = expire_unpaid_prebookings(cursor)
+        db.commit()
+        return count
+    finally:
+        cursor.close()
+        db.close()
+
+
+async def prebooking_expiry_loop(interval: float = EXPIRY_CHECK_SECONDS) -> None:
+    """Background task (started in main.py): frees slots held by unpaid pre-bookings."""
+    while True:
+        try:
+            count = await asyncio.to_thread(_expire_now)
+            if count:
+                logger.info("Cancelled %s unpaid pre-booking(s) after the payment deadline.", count)
+        except Exception:  # keep running if the database is briefly unreachable
+            logger.exception("Could not cancel unpaid pre-bookings")
+        await asyncio.sleep(interval)
+
+
 def mark_booking_paid(cursor, booking_id: int, method: str, reference: str | None) -> None:
     """Record a verified pre-payment and confirm the booking."""
     now = utcnow()
@@ -475,7 +460,8 @@ VIEW_SELECT = """
            s.code AS slot_code, s.floor, s.slot_type, a.name AS area_name,
            d.booking_id AS has_details, d.vehicle_type AS d_vehicle_type,
            d.slot_type AS d_slot_type, d.hourly_rate, d.billed_hours, d.amount,
-           d.payment_status, d.payment_method, d.transaction_ref, d.paid_at
+           d.payment_status, d.payment_method, d.transaction_ref, d.paid_at,
+           d.created_at AS reserved_at
     FROM bookings b
     JOIN slots s ON s.id = b.slot_id
     JOIN parking_areas a ON a.id = s.area_id
@@ -508,6 +494,8 @@ def _view(cursor, row: dict, user_id: int) -> PrebookingOut:
                "currency": CURRENCY}
     else:
         fee = _legacy_fee(cursor, row, user_id)
+    waiting = (row["status"] == "pending" and row["has_details"] is not None
+               and row["payment_status"] == "unpaid")
     return PrebookingOut(
         id=row["id"], status=row["status"], vehicle_plate=row["vehicle_plate"],
         slot_id=row["slot_id"], slot_code=row["slot_code"], area_name=row["area_name"],
@@ -516,6 +504,8 @@ def _view(cursor, row: dict, user_id: int) -> PrebookingOut:
         fee=FeeBreakdown(**fee) if fee else None,
         payment=PaymentInfo(status=row["payment_status"] or "unpaid", method=row["payment_method"],
                             reference=row["transaction_ref"], paid_at=as_utc(row["paid_at"])),
+        payment_due_at=as_utc(payment_due_at(row["reserved_at"])) if waiting else None,
+        payment_seconds_left=payment_seconds_left(row["reserved_at"], utcnow()) if waiting else None,
     )
 
 
@@ -550,6 +540,8 @@ def free_slots(user: CurrentDriver,
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
+        expire_unpaid_prebookings(cursor)  # overdue unpaid bookings no longer hold slots
+        db.commit()
         vehicle = _own_vehicle(cursor, vehicle_id, user["id"])
         slot_type = vehicle["vehicle_type"]
         _reject_vehicle_overlap(cursor, user["id"], vehicle, start, end)
@@ -576,6 +568,8 @@ def create_prebooking(payload: PrebookRequest, user: CurrentDriver) -> Prebookin
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
+        expire_unpaid_prebookings(cursor)  # overdue unpaid bookings no longer hold slots
+        db.commit()
         vehicle = _own_vehicle(cursor, payload.vehicle_id, user["id"])
         slot = lock_bookable_slot(cursor, payload.slot_id)
         if slot is None:
@@ -621,8 +615,10 @@ def pay_prebooking(booking_id: int, payload: PayRequest, user: CurrentDriver) ->
     cursor = db.cursor(dictionary=True)
     try:
         cursor.execute("""
-            SELECT b.id, b.slot_id, b.vehicle_plate, b.start_at, b.end_at, b.status
+            SELECT b.id, b.slot_id, b.vehicle_plate, b.start_at, b.end_at, b.status,
+                   d.created_at AS reserved_at, d.payment_status
             FROM bookings b JOIN booking_owners o ON o.booking_id = b.id
+            LEFT JOIN prebooking_details d ON d.booking_id = b.id
             WHERE b.id = %s AND o.user_id = %s FOR UPDATE
         """, (booking_id, user["id"]))
         booking = cursor.fetchone()
@@ -630,6 +626,15 @@ def pay_prebooking(booking_id: int, payload: PayRequest, user: CurrentDriver) ->
             raise HTTPException(status_code=404, detail="Booking not found.")
         if booking["status"] == "confirmed":
             raise HTTPException(status_code=409, detail="This booking is already paid and confirmed.")
+        overdue = (booking["reserved_at"] is not None and booking["payment_status"] == "unpaid"
+                   and utcnow() >= payment_due_at(booking["reserved_at"]))
+        if overdue:
+            if booking["status"] == "pending":  # the background check has not run yet
+                cursor.execute("""UPDATE bookings SET status = 'cancelled', updated_at = %s
+                                  WHERE id = %s AND status = 'pending'""", (utcnow(), booking_id))
+                db.commit()
+            if booking["status"] in ("pending", "cancelled"):
+                raise HTTPException(status_code=409, detail=EXPIRED_MESSAGE)
         if booking["status"] != "pending":
             raise HTTPException(status_code=409, detail="Only pending bookings can be paid.")
         if booking["start_at"] <= utcnow():
@@ -686,6 +691,8 @@ def my_prebookings(user: CurrentDriver) -> dict:
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
+        expire_unpaid_prebookings(cursor)
+        db.commit()
         cursor.execute(VIEW_SELECT + """
             JOIN booking_owners o ON o.booking_id = b.id
             WHERE o.user_id = %s AND b.status IN ('pending', 'confirmed') AND b.end_at > %s

@@ -1,5 +1,7 @@
 """Core API entry point. Feature routes live in their member modules."""
 
+import asyncio
+from contextlib import suppress
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -8,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.app.database import init_db
 from backend.app.members.member_1 import (ensure_member_1_schema,
+                                          prebooking_expiry_loop,
                                           prebook_router as member_1_prebook_router,
                                           rates_router as member_1_rates_router,
                                           vehicles_router as member_1_vehicles_router)
@@ -30,7 +33,12 @@ async def lifespan(_: FastAPI):
     ensure_member_1_schema()
     ensure_admin_schema()  # after Member 1: adds approval columns to vehicles
     ensure_profile_schema()  # profile picture columns on users
+    # Member 1: cancel pre-bookings not paid within 5 minutes, so their slots free up.
+    expiry = asyncio.create_task(prebooking_expiry_loop())
     yield
+    expiry.cancel()
+    with suppress(asyncio.CancelledError):
+        await expiry
 
 app = FastAPI(title="ParkingLagbe API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
