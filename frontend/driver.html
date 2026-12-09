@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · Driver Panel · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="driver.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="driver.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <nav class="nav" aria-label="Driver navigation">
+        <a class="nav-item is-active" href="driver.html" aria-current="page">Dashboard</a>
+        <a class="nav-item" href="profile.html" data-profile-link>Profile</a>
+        <a class="nav-item" href="members/member_1/vehicles.html">My Vehicles</a>
+        <a class="nav-item" href="members/member_1/prebook.html">Pre-book a Slot</a>
+        <a class="nav-item" href="members/member_3/availability.html">Live Availability</a>
+        <a class="nav-item" href="members/member_2/auto-assign.html">Auto-assign Slot</a>
+      </nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">Driver Panel</p>
+          <h1>Dashboard</h1>
+        </div>
+        <a class="btn btn-primary btn-lg" href="members/member_1/vehicles.html">+ Register Vehicle</a>
+      </div>
+
+      <p class="message" id="message" role="alert"></p>
+
+      <div class="stats">
+        <div class="stat is-dark"><p>My Vehicles</p><strong id="stat-vehicles">–</strong></div>
+        <div class="stat"><p>Approved</p><strong id="stat-approved">–</strong></div>
+        <div class="stat"><p>Upcoming Bookings</p><strong id="stat-upcoming">–</strong></div>
+      </div>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>My Bookings</h2>
+          <div class="chips" role="group" aria-label="Filter bookings">
+            <button class="chip is-on" type="button" data-filter="all">All</button>
+            <button class="chip" type="button" data-filter="upcoming">Upcoming</button>
+            <button class="chip" type="button" data-filter="past">Past</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Booking</th><th>Slot ID</th><th>Area</th><th>Vehicle</th><th>From</th><th>To</th><th>Status</th></tr>
+            </thead>
+            <tbody id="booking-rows"></tbody>
+          </table>
+          <p class="empty" id="booking-empty">Loading bookings…</p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>My Vehicles</h2>
+          <a class="btn btn-sm" href="members/member_1/vehicles.html">Manage</a>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Plate</th><th>Type</th><th>Papers</th><th>Status</th></tr>
+            </thead>
+            <tbody id="vehicle-rows"></tbody>
+          </table>
+          <p class="empty" id="vehicle-empty">Loading vehicles…</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="core/api.js"></script>
+  <script src="driver.js?v=2"></script>
+</body>
+</html>

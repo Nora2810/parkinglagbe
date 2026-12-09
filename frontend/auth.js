@@ -193,7 +193,7 @@
   function targetAfterLogin(user) {
     const value = params.get("next");
     if (value && value.startsWith("/") && !value.startsWith("//")) return value;
-    return user?.role === "host" ? "members/member_2/host-slots.html" : "index.html";
+    return { host: "members/member_2/host-slots.html", driver: "driver.html" }[user?.role] || "index.html";
   }
 
   /* ------------------------------------------------------------- submit */

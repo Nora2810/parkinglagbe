@@ -7,25 +7,25 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="profile.css">
+  <link rel="stylesheet" href="profile.css?v=6">
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="index.html">
+  <div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="index.html" id="brand-link">
       <span class="brand-mark" aria-hidden="true">P</span>
       <span class="brand-name">ParkingLagbe?</span>
     </a>
-    <div class="account">
-      <a class="btn btn-ghost" id="home-link" href="index.html">← Home</a>
-      <span id="signed-in-user">Checking account…</span>
-      <button class="btn btn-ghost" id="logout-button" type="button">Log out</button>
-    </div>
-  </header>
+    <!-- Filled in for the signed-in role by profile.js (same items as that role's dashboard). -->
+    <nav class="nav" id="side-nav" aria-label="Main navigation"></nav>
+    <p class="signed-in" id="signed-in-user">Checking account…</p>
+    <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+  </aside>
 
   <main class="page">
     <section class="hero">
-      <p class="eyebrow">MY PROFILE</p>
-      <h1 id="hero-name">Your profile</h1>
+      <p class="eyebrow" id="panel-name">My Profile</p>
+      <h1>Profile</h1>
     </section>
 
     <p class="message" id="message" role="alert"></p>
@@ -45,7 +45,6 @@
         <p class="muted center" id="card-joined"></p>
       </aside>
 
-      <div class="stack">
         <section class="panel">
           <div class="panel-head">
             <h2>Personal details</h2>
@@ -77,7 +76,7 @@
           </form>
         </section>
 
-        <section class="panel" id="driver-panel" hidden>
+        <section class="panel wide" id="driver-panel" hidden>
           <div class="panel-head">
             <h2>Driving details</h2>
             <a class="btn btn-sm" href="members/member_1/vehicles.html">+ Register a vehicle</a>
@@ -88,10 +87,22 @@
           <p class="empty" id="vehicle-empty" hidden>No vehicles yet. Register one with its papers.</p>
         </section>
 
-        <section class="panel" id="host-panel" hidden>
+        <section class="panel wide" id="host-panel" hidden>
           <div class="panel-head">
             <h2>My parking slots</h2>
-            <a class="btn btn-primary btn-sm" href="members/member_2/host-slots.html#/new">+ Add slot</a>
+          </div>
+          <div class="filters" id="slot-filters" role="search" aria-label="Filter my slots">
+            <input id="slot-search" type="search" placeholder="Search Slot ID" aria-label="Search slot ID" autocomplete="off">
+            <select id="slot-area" aria-label="Area"><option value="">All Areas</option></select>
+            <select id="slot-floor" aria-label="Floor"><option value="">All Floors</option></select>
+            <select id="slot-type" aria-label="Type">
+              <option value="">All Types</option>
+              <option>Car</option><option>Bike</option><option>Electric</option><option>Handicap</option>
+            </select>
+            <select id="slot-status" aria-label="Status">
+              <option value="">All Statuses</option>
+              <option value="active">Active</option><option value="maintenance">Maintenance</option>
+            </select>
           </div>
           <div class="table-wrap">
             <table>
@@ -101,13 +112,13 @@
               <tbody id="slot-rows"></tbody>
             </table>
           </div>
-          <p class="empty" id="slot-empty" hidden>No slots yet. Use “+ Add slot” to add your first one.</p>
+          <p class="empty" id="slot-empty" hidden></p>
         </section>
-      </div>
     </div>
   </main>
+  </div>
 
   <script src="core/api.js"></script>
-  <script src="profile.js?v=2"></script>
+  <script src="profile.js?v=6"></script>
 </body>
 </html>

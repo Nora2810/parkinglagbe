@@ -19,24 +19,17 @@
       }
 
       const { user } = await response.json();
-      if (user.role === "host") {
-        // Hosts have no home page: Parking Slots is their start page.
-        window.location.replace("members/member_2/host-slots.html");
+      // Hosts and drivers each have their own panel with a sidebar.
+      const panel = { host: "members/member_2/host-slots.html", driver: "driver.html" }[user.role];
+      if (panel) {
+        window.location.replace(panel);
         return;
       }
       document.getElementById("welcome-copy").textContent = `Signed in as ${user.full_name} · ${user.role}.`;
-      const roleContent = user.role === "driver"
-        ? link("profile.html", "My profile").replace("<a ", "<a data-profile-link ")
-          + link("members/member_1/vehicles.html", "My vehicles")
-          + link("members/member_1/prebook.html", "Pre-book a slot")
-          + link("members/member_3/availability.html", "Live availability and booking")
-          + link("members/member_2/auto-assign.html", "Auto-assign the nearest slot")
-        : user.role === "host"
-          ? link("members/member_2/host-slots.html", "Manage parking slots")
-          : user.role === "admin"
-            ? link("admin/vehicle-requests.html", "Vehicle approvals")
-              + link("admin/users.html", "Drivers, hosts and attendants")
-          : `<section class="dashboard-info"><h2>${esc(user.role)} account</h2><p>This account area is not set up yet.</p></section>`;
+      const roleContent = user.role === "admin"
+        ? link("admin/vehicle-requests.html", "Vehicle approvals")
+          + link("admin/users.html", "Drivers, hosts and attendants")
+        : `<section class="dashboard-info"><h2>${esc(user.role)} account</h2><p>This account area is not set up yet.</p></section>`;
       actions.innerHTML = `${roleContent}<button class="secondary-button" id="logout-button" type="button">Log out</button>`;
       document.getElementById("logout-button").addEventListener("click", async () => {
         message.textContent = "Signing out…";

@@ -100,12 +100,37 @@
       </li>`).join("");
   }
 
+  // Fill a filter <select> with the values present in the host's slots, keeping the choice.
+  function fillOptions(select, values, allLabel) {
+    const chosen = select.value;
+    select.innerHTML = `<option value="">${allLabel}</option>`
+      + values.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+    select.value = values.includes(chosen) ? chosen : "";
+  }
+
   function renderHost() {
     const host = profile.host;
     $("host-panel").hidden = !host;
     if (!host) return;
-    $("slot-empty").hidden = host.slots.length > 0;
-    $("slot-rows").innerHTML = host.slots.map((s) => `
+    const slots = host.slots;
+    const byText = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+    fillOptions($("slot-area"), [...new Set(slots.map((s) => s.area))].sort(byText), "All Areas");
+    fillOptions($("slot-floor"), [...new Set(slots.map((s) => s.floor))].sort(byText), "All Floors");
+    $("slot-filters").hidden = slots.length === 0;
+    renderSlotRows();
+  }
+
+  function renderSlotRows() {
+    const slots = profile.host.slots;
+    const q = $("slot-search").value.trim().toLowerCase();
+    const area = $("slot-area").value;
+    const floor = $("slot-floor").value;
+    const type = $("slot-type").value;
+    const status = $("slot-status").value;
+    const rows = slots.filter((s) => (!q || s.code.toLowerCase().includes(q))
+      && (!area || s.area === area) && (!floor || s.floor === floor)
+      && (!type || s.slot_type === type) && (!status || s.status === status));
+    $("slot-rows").innerHTML = rows.map((s) => `
       <tr>
         <td class="code">${esc(s.code)}</td>
         <td>${esc(s.area)}</td>
@@ -115,16 +140,60 @@
         <td>${esc(s.slot_type)}</td>
         <td><span class="pill is-${esc(s.status)}">${esc(s.status)}</span></td>
       </tr>`).join("");
+    const empty = $("slot-empty");
+    empty.hidden = rows.length > 0;
+    empty.textContent = slots.length
+      ? "No slots match these filters."
+      : "No slots yet. Add them from Parking Slots in the sidebar.";
+  }
+
+  ["slot-search", "slot-area", "slot-floor", "slot-type", "slot-status"].forEach((id) => {
+    $(id).addEventListener(id === "slot-search" ? "input" : "change", () => renderSlotRows());
+  });
+
+  /* Sidebar: the same items as each role's dashboard, with Profile highlighted.
+     [label, href] — no href means "coming soon" (shown greyed out). */
+  const PROFILE = ["Profile", "profile.html"];
+  const SIDEBAR = {
+    host: {
+      panel: "Host Panel", home: "members/member_2/host-dashboard.html",
+      items: [["Dashboard", "members/member_2/host-dashboard.html"], PROFILE,
+        ["Parking Slots", "members/member_2/host-slots.html"],
+        ["Attendants"], ["Rates & Fines"], ["Vouchers"], ["Analytics"]],
+    },
+    driver: {
+      panel: "Driver Panel", home: "driver.html",
+      items: [["Dashboard", "driver.html"], PROFILE,
+        ["My Vehicles", "members/member_1/vehicles.html"],
+        ["Pre-book a Slot", "members/member_1/prebook.html"],
+        ["Live Availability", "members/member_3/availability.html"],
+        ["Auto-assign Slot", "members/member_2/auto-assign.html"]],
+    },
+    admin: {
+      panel: "System Admin", home: "index.html",
+      items: [["Home", "index.html"], PROFILE,
+        ["Vehicle Approvals", "admin/vehicle-requests.html"], ["Users", "admin/users.html"]],
+    },
+  };
+
+  function renderSidebar() {
+    const side = SIDEBAR[profile.role] || { panel: "My Profile", home: "index.html", items: [["Home", "index.html"], PROFILE] };
+    $("panel-name").textContent = side.panel;
+    $("brand-link").href = side.home;
+    $("side-nav").innerHTML = side.items.map(([label, href]) => {
+      if (href === "profile.html") {
+        return `<a class="nav-item is-active" href="profile.html" aria-current="page" data-profile-link>${esc(label)}</a>`;
+      }
+      return href
+        ? `<a class="nav-item" href="${esc(href)}">${esc(label)}</a>`
+        : `<a class="nav-item is-disabled" aria-disabled="true">${esc(label)}</a>`;
+    }).join("");
   }
 
   function render() {
     $("layout").hidden = false;
-    if (profile.role === "host") {
-      $("home-link").href = "members/member_2/host-slots.html";
-      $("home-link").textContent = "← Parking slots";
-    }
-    $("hero-name").textContent = profile.full_name;
-    $("signed-in-user").textContent = profile.full_name;
+    renderSidebar();
+    $("signed-in-user").textContent = `Signed in as ${profile.full_name}`;
     $("card-name").textContent = profile.full_name;
     $("card-role").textContent = ROLE_LABEL[profile.role] || profile.role;
     $("card-email").textContent = profile.email;

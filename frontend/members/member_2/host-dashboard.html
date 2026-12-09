@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · Host Panel · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="host-slots.css?v=2">
+  <link rel="stylesheet" href="host-dashboard.css?v=2">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">P</div>
+        <span class="brand-name">ParkingLagbe?</span>
+      </div>
+      <nav class="nav" aria-label="Host navigation">
+        <a class="nav-item is-active" href="host-dashboard.html" aria-current="page">Dashboard</a>
+        <a class="nav-item" href="../../profile.html" data-profile-link>Profile</a>
+        <a class="nav-item" href="host-slots.html">Parking Slots</a>
+        <a class="nav-item is-disabled" aria-disabled="true">Attendants</a>
+        <a class="nav-item is-disabled" aria-disabled="true">Rates &amp; Fines</a>
+        <a class="nav-item is-disabled" aria-disabled="true">Vouchers</a>
+        <a class="nav-item is-disabled" aria-disabled="true">Analytics</a>
+      </nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">Host Panel</p>
+          <h1>Dashboard</h1>
+        </div>
+        <a class="btn btn-primary btn-lg" href="host-slots.html#/new">+ Add New Slot</a>
+      </div>
+
+      <p class="message" id="message" role="alert"></p>
+
+      <div class="stats stats-4">
+        <div class="stat is-dark"><p>Total Slots</p><strong id="stat-total">–</strong><span id="stat-total-note"></span></div>
+        <div class="stat"><p>Occupied Now</p><strong id="stat-occupied">–</strong><span id="stat-occupied-note"></span></div>
+        <div class="stat"><p>Upcoming Bookings</p><strong id="stat-upcoming">–</strong></div>
+        <div class="stat"><p>Waiting Confirmation</p><strong id="stat-pending">–</strong></div>
+      </div>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Next Bookings</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Booking</th><th>Slot ID</th><th>Area</th><th>Type</th><th>Vehicle</th><th>Driver</th><th>From</th><th>To</th><th>Status</th></tr>
+            </thead>
+            <tbody id="booking-rows"></tbody>
+          </table>
+          <p class="empty" id="booking-empty">Loading bookings…</p>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Slots by Area</h2>
+          <a class="btn btn-sm" href="host-slots.html">Manage slots</a>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Area</th><th>Slots</th><th>Active</th><th>In Maintenance</th><th>Upcoming Bookings</th></tr>
+            </thead>
+            <tbody id="area-rows"></tbody>
+          </table>
+          <p class="empty" id="area-empty">Loading slots…</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="../../core/api.js"></script>
+  <script src="host-dashboard.js?v=2"></script>
+</body>
+</html>
