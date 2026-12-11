@@ -30,6 +30,7 @@
       const roleContent = user.role === "admin"
         ? link("admin/vehicle-requests.html", "Vehicle approvals")
           + link("admin/users.html", "Drivers, hosts and attendants")
+          + link("members/member_4/support.html", "Support tickets")
         : `<section class="dashboard-info"><h2>${esc(user.role)} account</h2><p>This account area is not set up yet.</p></section>`;
       actions.innerHTML = `${roleContent}<button class="secondary-button" id="logout-button" type="button">Log out</button>`;
       document.getElementById("logout-button").addEventListener("click", async () => {

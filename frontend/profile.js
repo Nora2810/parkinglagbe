@@ -178,7 +178,9 @@
       panel: "Host Panel", home: "members/member_2/host-dashboard.html",
       items: [["Dashboard", "members/member_2/host-dashboard.html"], PROFILE,
         ["Parking Slots", "members/member_2/host-slots.html"],
-        ["Attendants", "members/member_2/host-attendants.html"], ["Rates & Fines"], ["Vouchers"], ["Analytics"]],
+        ["Attendants", "members/member_2/host-attendants.html"],
+        ["Rates & Fines", "members/member_4/fines.html"], ["Reviews", "members/member_4/reviews.html"],
+        ["Support", "members/member_4/support.html"], ["Vouchers"], ["Analytics"]],
     },
     driver: {
       panel: "Driver Panel", home: "driver.html",
@@ -186,7 +188,10 @@
         ["My Vehicles", "members/member_1/vehicles.html"],
         ["Pre-book a Slot", "members/member_1/prebook.html"],
         ["Live Availability", "members/member_3/availability.html"],
-        ["Auto-assign Slot", "members/member_2/auto-assign.html"]],
+        ["Auto-assign Slot", "members/member_2/auto-assign.html"],
+        ["Parking History", "members/member_4/vehicle-history.html"],
+        ["Fines", "members/member_4/fines.html"], ["Payments", "members/member_4/payments.html"],
+        ["Reviews", "members/member_4/reviews.html"], ["Support", "members/member_4/support.html"]],
     },
     attendant: {
       panel: "Attendant Panel", home: "attendant.html",
@@ -197,7 +202,8 @@
     admin: {
       panel: "System Admin", home: "index.html",
       items: [["Home", "index.html"], PROFILE,
-        ["Vehicle Approvals", "admin/vehicle-requests.html"], ["Users", "admin/users.html"]],
+        ["Vehicle Approvals", "admin/vehicle-requests.html"], ["Users", "admin/users.html"],
+        ["Support Tickets", "members/member_4/support.html"]],
     },
   };
 

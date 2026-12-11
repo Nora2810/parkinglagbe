@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fines · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
+  <link rel="stylesheet" href="member_4.css?v=1">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" id="brand-link" href="../../index.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <p class="panel-name" id="panel-name"></p>
+      <nav class="nav" id="side-nav" aria-label="Main navigation"><span data-profile-link hidden></span></nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow" id="eyebrow">Module 3 · Violations</p>
+          <h1 id="page-title">Fines</h1>
+          <p class="lead" id="page-lead"></p>
+        </div>
+      </div>
+
+      <p class="message" id="message" role="alert"></p>
+
+      <section class="section" id="settings-section" hidden>
+        <div class="section-head"><h2>Fine rate</h2></div>
+        <form class="filter-bar" id="settings-form">
+          <div class="settings-row">
+            <label class="field">FINE PER HOUR (BDT)<input type="number" id="fine-rate" min="1" max="100000" step="0.01" required></label>
+            <label class="field">GRACE PERIOD (MINUTES)<input type="number" id="grace" min="0" max="120" step="1" required></label>
+            <button class="btn btn-primary" type="submit">Save</button>
+          </div>
+          <p class="note">Fine = rate × every started hour the vehicle stays past its booking end, after the grace period.</p>
+        </form>
+      </section>
+
+      <div class="stats">
+        <div class="stat is-dark"><p>Pending</p><strong id="stat-pending">–</strong><small id="stat-pending-sum"></small></div>
+        <div class="stat"><p>Paid</p><strong id="stat-paid">–</strong><small id="stat-paid-sum"></small></div>
+        <div class="stat"><p>Waived</p><strong id="stat-waived">–</strong><small id="stat-waived-sum"></small></div>
+      </div>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Violation records</h2>
+          <div class="chips" role="group" aria-label="Filter by status">
+            <button class="chip is-on" type="button" data-status="">All</button>
+            <button class="chip" type="button" data-status="pending">Pending</button>
+            <button class="chip" type="button" data-status="paid">Paid</button>
+            <button class="chip" type="button" data-status="waived">Waived</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Fine</th><th>Vehicle</th><th id="th-who">Slot</th><th>Booking ended</th><th>Exited</th><th>Overstay</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p class="empty" id="empty">Loading fines…</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="m4-dialog" id="pay-dialog">
+    <form method="dialog" id="pay-form">
+      <p class="eyebrow">PAY FINE</p>
+      <h2>Pay this fine</h2>
+      <p class="summary" id="pay-summary"></p>
+      <div class="field">PAYMENT METHOD
+        <div class="method-toggle chips" role="radiogroup">
+          <button class="chip is-on" type="button" data-method="Card" role="radio" aria-checked="true">Card</button>
+          <button class="chip" type="button" data-method="Online" role="radio" aria-checked="false">Online (incl. bKash)</button>
+        </div>
+      </div>
+      <p class="form-error" id="pay-error"></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit" id="pay-submit">Pay now</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="m4-dialog" id="waive-dialog">
+    <form method="dialog" id="waive-form">
+      <p class="eyebrow">WAIVE FINE</p>
+      <h2>Waive this fine</h2>
+      <p class="summary" id="waive-summary"></p>
+      <label class="field">REASON<textarea id="waive-reason" maxlength="300" required placeholder="e.g. Gate barrier was jammed"></textarea></label>
+      <p class="form-error" id="waive-error"></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Waive fine</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="../../core/api.js"></script>
+  <script src="shell.js?v=1"></script>
+  <script src="fines.js?v=2"></script>
+</body>
+</html>

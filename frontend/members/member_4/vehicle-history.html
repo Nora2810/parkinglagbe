@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parking History · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
+  <link rel="stylesheet" href="member_4.css?v=1">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" id="brand-link" href="../../index.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <p class="panel-name" id="panel-name"></p>
+      <nav class="nav" id="side-nav" aria-label="Main navigation"><span data-profile-link hidden></span></nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">Driver Panel · Module 1</p>
+          <h1>Vehicle Parking History</h1>
+          <p class="lead">Pick a vehicle to see its bookings, parking sessions, fines and payments in one timeline.</p>
+        </div>
+        <a class="btn btn-lg" href="fines.html">My fines</a>
+      </div>
+
+      <p class="message" id="message" role="alert"></p>
+      <div class="vehicle-picker" id="vehicle-picker" role="group" aria-label="Choose a vehicle"></div>
+
+      <form class="filter-bar" id="filter-form">
+        <label class="field">FROM<input type="date" id="date-from"></label>
+        <label class="field">TO<input type="date" id="date-to"></label>
+        <button class="btn btn-primary" type="submit">Apply</button>
+        <div class="chips" role="group" aria-label="Quick range">
+          <button class="chip" type="button" data-range="7">Last 7 days</button>
+          <button class="chip" type="button" data-range="30">Last 30 days</button>
+          <button class="chip is-on" type="button" data-range="all">All time</button>
+        </div>
+      </form>
+
+      <div class="stats four">
+        <div class="stat is-dark"><p>Total Spent</p><strong id="stat-paid">–</strong><small>parking + fines paid</small></div>
+        <div class="stat"><p>Bookings</p><strong id="stat-bookings">–</strong></div>
+        <div class="stat"><p>Time Parked</p><strong id="stat-time">–</strong><small id="stat-sessions"></small></div>
+        <div class="stat"><p>Fines Due</p><strong id="stat-due">–</strong><small id="stat-fines"></small></div>
+      </div>
+
+      <section class="section">
+        <div class="section-head">
+          <h2 id="timeline-title">Timeline</h2>
+          <div class="chips" role="group" aria-label="Show">
+            <button class="chip is-on" type="button" data-kind="all">All</button>
+            <button class="chip" type="button" data-kind="booking">Bookings</button>
+            <button class="chip" type="button" data-kind="session">Parking</button>
+            <button class="chip" type="button" data-kind="fine">Fines</button>
+            <button class="chip" type="button" data-kind="payment">Payments</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Type</th><th>Details</th><th>Slot</th><th>Duration</th><th>Amount</th><th>Status</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p class="empty" id="empty">Loading…</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="../../core/api.js"></script>
+  <script src="shell.js?v=1"></script>
+  <script src="vehicle-history.js?v=1"></script>
+</body>
+</html>
