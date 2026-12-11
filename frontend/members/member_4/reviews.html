@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reviews · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
+  <link rel="stylesheet" href="member_4.css?v=1">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" id="brand-link" href="../../index.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <p class="panel-name" id="panel-name"></p>
+      <nav class="nav" id="side-nav" aria-label="Main navigation"><span data-profile-link hidden></span></nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">Module 2 · Ratings</p>
+          <h1>Ratings &amp; Reviews</h1>
+          <p class="lead" id="page-lead">After a completed parking session, rate the other side once. You can edit your own review later; replies are not allowed.</p>
+        </div>
+        <a class="btn btn-lg" href="support.html">Raise a ticket</a>
+      </div>
+
+      <p class="message" id="message" role="alert"></p>
+
+      <div class="stats">
+        <div class="stat is-dark"><p>My Rating</p><strong id="stat-avg">–</strong><small id="stat-count"></small></div>
+        <div class="stat"><p>Waiting for my review</p><strong id="stat-todo">–</strong></div>
+        <div class="stat"><p>Reviews I gave</p><strong id="stat-given">–</strong></div>
+      </div>
+
+      <section class="section">
+        <div class="section-head"><h2>Sessions to rate</h2></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Session</th><th>Vehicle</th><th>Slot</th><th>Completed</th><th id="th-other">Rate</th><th></th></tr></thead>
+            <tbody id="todo-rows"></tbody>
+          </table>
+          <p class="empty" id="todo-empty">Loading…</p>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <section class="section">
+          <div class="section-head"><h2>Reviews I gave</h2></div>
+          <div class="card-list" id="given-list"></div>
+        </section>
+        <section class="section">
+          <div class="section-head"><h2>Reviews about me</h2></div>
+          <div class="card-list" id="received-list"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <dialog class="m4-dialog" id="review-dialog">
+    <form method="dialog" id="review-form">
+      <p class="eyebrow" id="review-eyebrow">RATE SESSION</p>
+      <h2 id="review-title">Rate</h2>
+      <p class="summary" id="review-summary"></p>
+      <div class="field">YOUR RATING
+        <div class="star-picker" id="star-picker" role="radiogroup" aria-label="Rating">
+          <button type="button" data-star="1" aria-label="1 star">★</button>
+          <button type="button" data-star="2" aria-label="2 stars">★</button>
+          <button type="button" data-star="3" aria-label="3 stars">★</button>
+          <button type="button" data-star="4" aria-label="4 stars">★</button>
+          <button type="button" data-star="5" aria-label="5 stars">★</button>
+        </div>
+      </div>
+      <label class="field">WRITTEN REVIEW<textarea id="review-comment" maxlength="1000" placeholder="How was it?"></textarea></label>
+      <p class="form-error" id="review-error"></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Save review</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="../../core/api.js"></script>
+  <script src="shell.js?v=1"></script>
+  <script src="reviews.js?v=1"></script>
+</body>
+</html>

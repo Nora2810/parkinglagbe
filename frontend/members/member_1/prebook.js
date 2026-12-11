@@ -142,7 +142,7 @@
           <button type="button" role="radio" data-method="Online" aria-checked="false">Online (incl. bKash)</button>
         </div>
       </div>
-      <p class="muted">Payment is simulated in this build: no card details are collected and no money moves.</p>
+      <p class="muted">You will pay on the secure payment gateway page (Card, or Online incl. bKash). If the gateway is not set up on this server, the payment is simulated.</p>
       <p class="form-message" id="pay-message" role="alert"></p>
       <div class="actions">
         <button class="btn btn-primary" id="pay" type="button" data-booking="${booking.id}" data-method="Card"
@@ -253,6 +253,13 @@
     note.textContent = "";
     button.disabled = true;
     try {
+      // Member 4 (Module 4): Card/Online go through the payment gateway sandbox (shurjoPay or
+      // SSLCommerz) when one is set up on the server; otherwise the simulated payment below is used.
+      const start = await api("/api/v1/payments/start", {
+        method: "POST",
+        body: JSON.stringify({ kind: "booking", ref_id: Number(button.dataset.booking), method: button.dataset.method }),
+      });
+      if (start.gateway_url) { location.assign(start.gateway_url); return; }
       const booking = await api(`/api/v1/prebook/${button.dataset.booking}/pay`, {
         method: "POST", body: JSON.stringify({ method: button.dataset.method }),
       });

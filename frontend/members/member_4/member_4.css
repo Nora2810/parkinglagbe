@@ -1,0 +1,115 @@
+/* Member 4 (Shishir): only the extras on top of ../../driver.css, which gives
+   the shared sidebar shell, buttons, stats, chips, tables and status tags. */
+
+.panel-name { margin: -12px 0 0; font-size: 11px; font-weight: 700; color: #9db4a6; letter-spacing: .04em; }
+.nav-item.is-disabled { opacity: .6; cursor: not-allowed; }
+.lead { margin: 6px 0 0; color: var(--muted); font-size: 13px; max-width: 640px; }
+.stats.four { grid-template-columns: repeat(4, 1fr); }
+.stat small { font-size: 11px; color: var(--muted); font-weight: 600; }
+.stat.is-dark small { color: #b9ccc0; }
+
+/* status tags used by these pages */
+.tag.s-paid, .tag.s-resolved, .tag.s-completed { background: #bfe3c9; }
+.tag.s-waived { background: #e4e8e4; color: #4d5f55; }
+.tag.s-open, .tag.s-parked { background: var(--accent); color: var(--deep); }
+.tag.s-in_review { background: var(--warn-bg); color: #7a5420; }
+.tag.k-booking { background: #dfe9f7; color: #2b4f7c; }
+.tag.k-session { background: var(--sage); }
+.tag.k-fine { background: #f8dcd8; color: var(--danger); }
+.tag.k-payment { background: #bfe3c9; }
+
+/* vehicle picker + filter bar */
+.vehicle-picker { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+.vehicle-card {
+  display: grid; gap: 4px; min-width: 190px; padding: 12px 16px; text-align: left;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+}
+.vehicle-card:hover { border-color: var(--green); }
+.vehicle-card .plate { font-family: var(--mono); font-weight: 700; font-size: 14px; }
+.vehicle-card small { color: var(--muted); font-size: 11px; font-weight: 600; }
+.vehicle-card.is-on { background: var(--deep); border-color: var(--deep); color: #fff; }
+.vehicle-card.is-on small { color: #b9ccc0; }
+
+.filter-bar {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 18px;
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: #fafaf6;
+}
+.field { display: grid; gap: 5px; font-size: 11px; font-weight: 700; color: var(--muted); }
+.field input, .field select, .field textarea {
+  min-height: 38px; padding: 8px 10px; border: 1px solid #cbd4cc; border-radius: 9px;
+  background: #fff; color: var(--ink); font: 600 13px var(--font);
+}
+.field textarea { min-height: 96px; resize: vertical; }
+.field input:focus, .field select:focus, .field textarea:focus { outline: 2px solid var(--green); outline-offset: 1px; }
+
+td .sub { display: block; color: var(--muted); font: 600 11px var(--font); margin-top: 2px; white-space: normal; }
+td.who { min-width: 150px; }
+td.num { white-space: nowrap; font-weight: 700; }
+td.actions { white-space: nowrap; text-align: right; }
+.btn-danger { color: var(--danger); }
+
+/* stars */
+.stars { color: #e0a800; letter-spacing: 1px; white-space: nowrap; }
+.stars-off { color: #d6dbd6; }
+.rating-badge {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 9px; border-radius: 999px;
+  background: #fff4cc; color: #6b5200; font-size: 11px; font-weight: 800; white-space: nowrap;
+}
+.rating-badge small { font-weight: 600; }
+.rating-badge.is-new { background: #eef1ee; color: var(--muted); }
+.star-picker { display: flex; gap: 4px; }
+.star-picker button {
+  width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 10px; background: #fff;
+  font-size: 20px; color: #d6dbd6;
+}
+.star-picker button.is-on { color: #e0a800; border-color: #f0d36b; background: #fffbea; }
+
+/* cards (reviews, tickets) */
+.card-list { display: grid; gap: 10px; }
+.card {
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+}
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.card-head strong { font-size: 14px; }
+.card p { margin: 8px 0 0; font-size: 13px; }
+.card .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.card .reply {
+  margin-top: 10px; padding: 10px 12px; border-left: 3px solid var(--green); border-radius: 0 9px 9px 0;
+  background: #f4f8f4; font-size: 13px;
+}
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.settings-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+
+/* dialogs */
+.m4-dialog { width: min(92vw, 460px); padding: 0; border: 0; border-radius: 16px; box-shadow: 0 20px 60px rgba(20, 40, 31, .25); }
+.m4-dialog::backdrop { background: rgba(20, 40, 31, .45); }
+.m4-dialog form { display: grid; gap: 14px; padding: 22px; }
+.m4-dialog h2 { font-size: 20px; }
+.m4-dialog .summary { margin: 0; padding: 12px; border-radius: 10px; background: #fafaf6; font-size: 13px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.form-error { min-height: 0; margin: 0; color: var(--danger); font-size: 12px; font-weight: 600; }
+.form-error:empty { display: none; }
+.method-toggle { display: flex; gap: 8px; }
+
+.m4-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 30px); opacity: 0;
+  padding: 10px 18px; border-radius: 999px; background: var(--deep); color: #fff; font-size: 13px; font-weight: 700;
+  transition: opacity .2s, transform .2s; pointer-events: none; z-index: 50;
+}
+.m4-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 900px) {
+  .stats.four, .two-col { grid-template-columns: 1fr; }
+  .panel-name { display: none; }
+}
+
+/* payment result */
+.result-card { max-width: 560px; }
+.result-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 0; font-size: 13px; }
+.result-card dt { color: var(--muted); font-weight: 700; }
+.result-card dd { margin: 0; font-weight: 600; }
+.result-actions { margin-top: 14px; }
+.tag.s-initiated { background: var(--warn-bg); color: #7a5420; }
+.tag.s-failed, .tag.s-refund_due { background: #f8dcd8; color: var(--danger); }
+.tag.s-cancelled { background: #e4e8e4; color: #4d5f55; }

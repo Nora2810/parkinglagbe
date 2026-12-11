@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Support · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
+  <link rel="stylesheet" href="member_4.css?v=1">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" id="brand-link" href="../../index.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <p class="panel-name" id="panel-name"></p>
+      <nav class="nav" id="side-nav" aria-label="Main navigation"><span data-profile-link hidden></span></nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">Module 2 · Support</p>
+          <h1>Support Tickets</h1>
+          <p class="lead" id="page-lead">Report a problem such as a wrong plate reading, an incorrect charge, a fine dispute or misuse of a slot.</p>
+        </div>
+        <button class="btn btn-primary btn-lg" id="new-ticket" type="button">+ New ticket</button>
+      </div>
+
+      <p class="message" id="message" role="alert"></p>
+
+      <div class="stats four">
+        <div class="stat is-dark"><p>Open</p><strong id="stat-open">–</strong></div>
+        <div class="stat"><p>In Review</p><strong id="stat-in_review">–</strong></div>
+        <div class="stat"><p>Resolved</p><strong id="stat-resolved">–</strong></div>
+        <div class="stat"><p>Rejected</p><strong id="stat-rejected">–</strong></div>
+      </div>
+
+      <section class="section" id="inbox-section" hidden>
+        <div class="section-head">
+          <h2 id="inbox-title">Tickets to handle</h2>
+          <div class="chips" role="group" aria-label="Filter inbox">
+            <button class="chip is-on" type="button" data-inbox="">All</button>
+            <button class="chip" type="button" data-inbox="open">Open</button>
+            <button class="chip" type="button" data-inbox="in_review">In Review</button>
+            <button class="chip" type="button" data-inbox="resolved">Resolved</button>
+            <button class="chip" type="button" data-inbox="rejected">Rejected</button>
+          </div>
+        </div>
+        <div class="card-list" id="inbox-list"></div>
+      </section>
+
+      <section class="section" id="mine-section">
+        <div class="section-head"><h2>My tickets</h2></div>
+        <div class="card-list" id="mine-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="m4-dialog" id="ticket-dialog">
+    <form method="dialog" id="ticket-form">
+      <p class="eyebrow">NEW TICKET</p>
+      <h2>Describe the problem</h2>
+      <label class="field">CATEGORY<select id="t-category" required></select></label>
+      <label class="field">RELATED PARKING SESSION (OPTIONAL)<select id="t-session"><option value="">None</option></select></label>
+      <label class="field">SUBJECT<input id="t-subject" maxlength="150" required placeholder="Short title"></label>
+      <label class="field">DETAILS<textarea id="t-description" maxlength="2000" required placeholder="What happened? When? Which vehicle?"></textarea></label>
+      <p class="form-error" id="ticket-error"></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Submit ticket</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="m4-dialog" id="respond-dialog">
+    <form method="dialog" id="respond-form">
+      <p class="eyebrow">RESPOND</p>
+      <h2 id="respond-title">Ticket</h2>
+      <p class="summary" id="respond-summary"></p>
+      <label class="field">STATUS<select id="r-status">
+        <option value="open">Open</option><option value="in_review">In Review</option>
+        <option value="resolved">Resolved</option><option value="rejected">Rejected</option></select></label>
+      <label class="field">RESPONSE<textarea id="r-response" maxlength="2000" placeholder="Needed to resolve or reject"></textarea></label>
+      <p class="form-error" id="respond-error"></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="../../core/api.js"></script>
+  <script src="shell.js?v=1"></script>
+  <script src="support.js?v=1"></script>
+</body>
+</html>

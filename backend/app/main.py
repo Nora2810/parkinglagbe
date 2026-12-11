@@ -22,6 +22,14 @@ from backend.app.members.attendants import (attendant_router, ensure_attendant_s
                                             host_router as attendants_host_router,
                                             login_router as attendant_login_router)
 from backend.app.members.common_auth import router as common_auth_router
+from backend.app.members.member_4 import (ensure_member_4_schema, fine_sync_loop,
+                                          fines_router as member_4_fines_router,
+                                          history_router as member_4_history_router,
+                                          host_fines_router as member_4_host_fines_router,
+                                          reviews_router as member_4_reviews_router,
+                                          support_router as member_4_support_router)
+from backend.app.members.member_4_payments import (ensure_payments_schema,
+                                                   payments_router as member_4_payments_router)
 from backend.app.members.profile import ensure_profile_schema, router as profile_router
 from backend.app.members.system_admin import (admin_router as system_admin_router,
                                               ensure_admin_schema,
@@ -37,12 +45,17 @@ async def lifespan(_: FastAPI):
     ensure_admin_schema()  # after Member 1: adds approval columns to vehicles
     ensure_profile_schema()  # profile picture columns on users
     ensure_attendant_schema()  # attendants table; who recorded each entry/exit
+    ensure_member_4_schema()  # Member 4: fines, reviews, support tickets
+    ensure_payments_schema()  # Member 4: payments (SSLCommerz / cash)
     # Member 1: cancel pre-bookings not paid within 5 minutes, so their slots free up.
     expiry = asyncio.create_task(prebooking_expiry_loop())
+    # Member 4: turn overstays recorded at exit into fines.
+    fines = asyncio.create_task(fine_sync_loop())
     yield
-    expiry.cancel()
-    with suppress(asyncio.CancelledError):
-        await expiry
+    for task in (expiry, fines):
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 app = FastAPI(title="ParkingLagbe API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
@@ -73,5 +86,11 @@ app.include_router(profile_router)
 app.include_router(attendant_login_router)
 app.include_router(attendants_host_router)
 app.include_router(attendant_router)
+app.include_router(member_4_history_router)
+app.include_router(member_4_fines_router)
+app.include_router(member_4_host_fines_router)
+app.include_router(member_4_reviews_router)
+app.include_router(member_4_support_router)
+app.include_router(member_4_payments_router)
 frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
 app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="frontend")

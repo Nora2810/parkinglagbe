@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payment History · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
+  <link rel="stylesheet" href="member_4.css?v=1">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" id="brand-link" href="../../index.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <p class="panel-name" id="panel-name"></p>
+      <nav class="nav" id="side-nav" aria-label="Main navigation"><span data-profile-link hidden></span></nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">Driver Panel · Module 4</p>
+          <h1>Payment History</h1>
+          <p class="lead" id="page-lead">Every payment you made: pre-bookings, fines and walk-in parking. Card and Online payments go through the payment gateway (shurjoPay or SSLCommerz); cash is recorded by the attendant at the exit gate.</p>
+        </div>
+        <a class="btn btn-lg" href="fines.html">My fines</a>
+      </div>
+
+      <p class="message" id="message" role="alert"></p>
+
+      <div class="stats four">
+        <div class="stat is-dark"><p>Total Paid</p><strong id="stat-total">–</strong><small id="stat-count"></small></div>
+        <div class="stat"><p>Card</p><strong id="stat-Card">–</strong></div>
+        <div class="stat"><p>Online</p><strong id="stat-Online">–</strong></div>
+        <div class="stat"><p>Cash</p><strong id="stat-Cash">–</strong></div>
+      </div>
+
+      <form class="filter-bar" id="filter-form">
+        <label class="field">FROM<input type="date" id="date-from"></label>
+        <label class="field">TO<input type="date" id="date-to"></label>
+        <label class="field">METHOD<select id="method"><option value="">All</option><option>Card</option><option>Online</option><option>Cash</option></select></label>
+        <label class="field">STATUS<select id="status"><option value="">All</option><option value="paid">Paid</option><option value="initiated">Started</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option><option value="refund_due">Refund due</option></select></label>
+        <button class="btn btn-primary" type="submit">Apply</button>
+        <button class="btn" type="button" id="clear">Clear</button>
+      </form>
+
+      <section class="section">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>For</th><th>Vehicle / Slot</th><th>Method</th><th>Amount</th><th>Status</th><th>Reference</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p class="empty" id="empty">Loading payments…</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="../../core/api.js"></script>
+  <script src="shell.js?v=1"></script>
+  <script src="payments.js?v=1"></script>
+</body>
+</html>

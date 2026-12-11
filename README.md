@@ -119,6 +119,12 @@ After you sign in, the home page shows the links for your role.
 | `/members/member_2/auto-assign.html`              | Driver | M2 F2: Auto-assign the nearest slot      |
 | `/members/member_3/availability.html`             | Driver | M1 F3: Live availability, plus booking   |
 | `/members/member_3/booking-conflict.html`         | Driver | M2 F3: Booking conflict and alternatives |
+| `/members/member_4/vehicle-history.html`          | Driver | M1 F4: Vehicle parking history (timeline + date filter) |
+| `/members/member_4/reviews.html`                  | Driver, Host | M2 F4: Ratings and reviews |
+| `/members/member_4/support.html`                  | Driver, Host, Admin | M2 F4: Support tickets |
+| `/members/member_4/fines.html`                    | Driver, Host | M3 F4: Fines (driver pays; host sets rate, waives) |
+| `/members/member_4/payments.html`                 | Driver | M4 F4: Payment history |
+| `/attendant.html#entry-exit` → "Cash at exit"     | Attendant | M4 F4: record cash at the exit gate |
 
 ## API overview
 
@@ -138,6 +144,14 @@ After you sign in, the home page shows the links for your role.
 | `POST /api/v1/auto-assign/preview` · `/book`                      | Driver | M2 F2: nearest free slot / book it |
 | `GET /api/v1/availability/dashboard`                              | Driver | M1 F3: live availability |
 | `POST /api/v1/bookings` · `PUT /api/v1/bookings/{id}` · `GET /api/v1/bookings/mine` | Driver | M2 F3: booking with conflict check |
+| `GET /api/v1/history/vehicles` · `GET /api/v1/history/vehicles/{id}?date_from=&date_to=` | Driver | M1 F4: vehicle parking history |
+| `GET /api/v1/reviews/mine` · `POST /api/v1/reviews` · `PUT /api/v1/reviews/{id}` · `GET /api/v1/reviews/slots` | Driver, Host | M2 F4: ratings and reviews |
+| `GET /api/v1/support/mine` · `POST /api/v1/support` · `GET /api/v1/support/inbox` · `PATCH /api/v1/support/{id}` | Driver, Host, Admin | M2 F4: support tickets |
+| `GET /api/v1/fines` · `POST /api/v1/fines/{id}/pay`                | Driver | M3 F4: my fines / pay a fine |
+| `GET /api/v1/host/fines` · `PUT /api/v1/host/fines/settings` · `POST /api/v1/host/fines/{id}/waive` | Host | M3 F4: violations, fine rate, waive |
+| `POST /api/v1/payments/start` · `GET /api/v1/payments/mine` · `GET /api/v1/payments/tran/{id}` | Driver | M4 F4: SSLCommerz payment, payment history |
+| `POST /api/v1/payments/sslcommerz/success · fail · cancel · ipn` | SSLCommerz | M4 F4: gateway callbacks (validated with the validation API) |
+| `GET /api/v1/payments/attendant/dues` · `POST /api/v1/payments/attendant/cash/{session_id}` | Attendant | M4 F4: cash at exit |
 
 The full, clickable list is at `/docs` while the server runs.
 
@@ -156,6 +170,8 @@ backend/
       member_1.py         Nora: M1 F1 vehicle registration, M2 F1 slot pre-booking, host rates
       member_2.py         Humaira: M1 F2 slot admin, M2 F2 auto-assignment
       member_3.py         Abrar: M1 F3 availability, M2 F3 booking conflicts
+      member_4.py         Shishir: M1 F4 parking history, M2 F4 reviews + tickets, M3 F4 fines
+      member_4_payments.py  Shishir: M4 F4 payments (SSLCommerz sandbox, cash) + history
   tests/                  pytest unit tests
   .env.example            database settings template
 frontend/
@@ -173,7 +189,34 @@ run-local.ps1 / .sh       local launcher
 | 1 | 23201263 | Nuzhat Tabassum Nora       | F1 Vehicle registration       | F1 Slot pre-booking           |
 | 2 | 23201567 | Humaira Fairuj             | F2 Slot administration        | F2 Auto-assign nearest slot   |
 | 3 | 22301170 | Abrar Zaheen               | F3 Live availability          | F3 Booking conflict detection |
-| 4 | 23201568 | Md Mursalin Biswas Shishir | F4 Vehicle parking history    | F4 Modify / cancel booking    |
+| 4 | 23201568 | Md Mursalin Biswas Shishir | F4 Vehicle parking history    | F4 Ratings, reviews & support tickets |
+
+Member 4, Module 3 F4 (Fine calculation & violation tracking): when the attendant records the exit of a
+booked vehicle after its booking ended, a fine is created automatically: the host's fine rate per hour ×
+every started hour past the grace period (defaults: BDT 50/hour, 10 minutes grace; each host can change
+them on **Rates & Fines**). Fines are Pending, Paid or Waived, and show up in the vehicle's history.
+
+Member 4, Module 4 F4 (Payment & payment history): Card and Online (incl. bKash) payments for pre-bookings
+and fines go through a payment gateway sandbox, **shurjoPay** or **SSLCommerz**. Add one of these to
+`backend/.env`:
+
+```ini
+# shurjoPay sandbox (public test account, no sign-up needed)
+PAYMENT_GATEWAY=shurjopay
+SHURJOPAY_USERNAME=sp_sandbox
+SHURJOPAY_PASSWORD="pyyk97hu&6u6"
+SHURJOPAY_PREFIX=NOK
+SHURJOPAY_API=https://sandbox.shurjopayment.com
+
+# or SSLCommerz sandbox (Store ID and password from https://developer.sslcommerz.com/registration/)
+# PAYMENT_GATEWAY=sslcommerz
+# SSLCOMMERZ_STORE_ID=your_store_id
+# SSLCOMMERZ_STORE_PASSWORD=your_store_password
+# SSLCOMMERZ_SANDBOX=true
+```
+
+Keep the quotes around the shurjoPay password (it contains `&`). With no gateway set, the app falls back to the
+old simulated payment, so teammates without these lines can still work. In the sandbox no real money moves.
 
 ## Tests
 
