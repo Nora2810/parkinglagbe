@@ -350,17 +350,17 @@ def booking_slot_alternatives(booking_id: int, user: CurrentDriver,
     try:
         cursor.execute("""
             SELECT b.status, b.start_at, s.id, s.code, s.floor, s.slot_type, s.status AS slot_status,
-                   s.area_id, a.name AS area_name
+                   s.area_id, a.name AS area_name, a.is_active AS area_active
             FROM bookings b JOIN slots s ON s.id = b.slot_id
             JOIN parking_areas a ON a.id = s.area_id
-            WHERE b.id = %s AND a.is_active = 1
+            WHERE b.id = %s
         """, (booking_id,))
         row = cursor.fetchone()
         if row is None or not user_owns_booking(db, booking_id, user["id"]):
             raise HTTPException(status_code=404, detail="Booking not found.")
         if row["status"] != "pending" or row["start_at"] <= utcnow():
             raise HTTPException(status_code=409, detail="Only upcoming pending bookings can be changed.")
-        current_available = (row["slot_status"] == "active"
+        current_available = (row["slot_status"] == "active" and row["area_active"]
                              and not find_booking_conflict(
                                  cursor, row["id"], start_at, end_at, booking_id))
         if current_available:

@@ -36,15 +36,23 @@
     const pending = upcoming.filter((booking) => booking.status === "pending").length;
     const confirmed = upcoming.filter((booking) => booking.status === "confirmed").length;
     el("booking-summary").innerHTML = `
-      <article class="booking-stat booking-stat-primary"><p>UPCOMING</p><strong>${upcoming.length}</strong><span>Reservations ahead</span></article>
-      <article class="booking-stat"><p>PENDING</p><strong>${pending}</strong><span>Can change time or slot</span></article>
-      <article class="booking-stat"><p>CONFIRMED</p><strong>${confirmed}</strong><span>Ready for your visit</span></article>`;
+      <button class="booking-stat ${activeFilter === "upcoming" ? "is-active" : ""}" type="button" data-summary-filter="upcoming" aria-pressed="${activeFilter === "upcoming"}">
+        <span class="booking-stat-copy"><span class="booking-stat-label">UPCOMING</span><span class="booking-stat-caption">Reservations ahead</span></span><strong>${upcoming.length}</strong>
+      </button>
+      <button class="booking-stat ${activeFilter === "pending" ? "is-active" : ""}" type="button" data-summary-filter="pending" aria-pressed="${activeFilter === "pending"}">
+        <span class="booking-stat-copy"><span class="booking-stat-label">PENDING</span><span class="booking-stat-caption">Can change time or slot</span></span><strong>${pending}</strong>
+      </button>
+      <button class="booking-stat ${activeFilter === "confirmed" ? "is-active" : ""}" type="button" data-summary-filter="confirmed" aria-pressed="${activeFilter === "confirmed"}">
+        <span class="booking-stat-copy"><span class="booking-stat-label">CONFIRMED</span><span class="booking-stat-caption">Ready for your visit</span></span><strong>${confirmed}</strong>
+      </button>`;
   }
 
   function renderBookings() {
     const list = el("booking-list");
     const visible = bookings.filter((booking) => activeFilter === "all"
-      || (activeFilter === "upcoming" ? isUpcoming(booking) : !isUpcoming(booking)));
+      || (activeFilter === "upcoming" ? isUpcoming(booking)
+        : activeFilter === "past" ? !isUpcoming(booking)
+          : booking.status === activeFilter && isUpcoming(booking)));
     if (!bookings.length) {
       list.innerHTML = '<p class="booking-empty">You don’t have any bookings yet. Book a slot from live availability.</p>';
       return;
@@ -60,19 +68,22 @@
         : booking.status === "cancelled" ? "is-cancelled" : "";
       return `<article class="booking-card" data-booking-id="${Number(booking.id)}">
         <div class="booking-card-main">
-          <div class="booking-card-heading"><div><p class="booking-overline">BOOKING #${Number(booking.id)}</p><h2>${escapeHtml(booking.slot_code)}</h2></div>
-            <span class="booking-state ${statusClass}">${escapeHtml(booking.status)}</span></div>
+          <div class="booking-card-heading"><div><p class="booking-overline">BOOKING #${Number(booking.id)}</p><h2>${escapeHtml(booking.slot_code)}</h2></div></div>
           <p class="booking-subtitle">${escapeHtml(booking.area_name)} · ${escapeHtml(booking.vehicle_plate)}</p>
           <div class="booking-time-grid">
             <div><span>STARTS</span><strong>${escapeHtml(formatDateTime(booking.start_at))}</strong></div>
             <div><span>ENDS</span><strong>${escapeHtml(formatDateTime(booking.end_at))}</strong></div>
           </div>
         </div>
-        ${(modifiable || cancellable) ? `<div class="booking-actions">
+        <aside class="booking-card-side">
+          <span class="booking-state ${statusClass}">${escapeHtml(booking.status)}</span>
+          ${(modifiable || cancellable) ? `<div class="booking-actions">
           ${modifiable ? '<button class="secondary-button" type="button" data-action="edit">Change time</button>' : ""}
           ${cancellable ? '<button class="cancel-button" type="button" data-action="cancel">Cancel booking</button>' : ""}
-        </div>` : ""}
-        ${booking.status === "confirmed" && cancellable ? '<p class="booking-note">Confirmed bookings can be cancelled, but their times cannot be changed.</p>' : ""}
+          </div>` : '<span class="booking-readonly">No changes available</span>'}
+          ${booking.status === "confirmed" && cancellable ? '<p class="booking-note">Confirmed bookings cannot be edited.</p>' : ""}
+          ${modifiable ? '<p class="booking-note">You can change the time or parking slot.</p>' : ""}
+        </aside>
       </article>`;
     }).join("");
   }
@@ -127,8 +138,11 @@
       const params = new URLSearchParams({ start_at: start.toISOString(), end_at: end.toISOString() });
       const response = await api.request(`/api/v1/bookings/${editingBookingId}/alternatives?${params}`,
         { cache: "no-store" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || "Could not load available slots.");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = typeof result.detail === "string" ? result.detail : result.detail?.message;
+        throw new Error(`Could not load available slots (${response.status})${detail ? `: ${detail}` : "."}`);
+      }
       if (requestId !== alternativesRequest) return;
       const options = [result.current_slot, ...(result.alternatives || [])].filter(Boolean);
       slotSelect.innerHTML = options.map((slot) => `<option value="${Number(slot.id)}">${escapeHtml(slot.code)} · ${escapeHtml(slot.area_name)} · Floor ${escapeHtml(slot.floor)}${slot.is_current ? " (current)" : ""}</option>`).join("");
@@ -222,8 +236,17 @@
   document.querySelectorAll(".booking-filter").forEach((button) => button.addEventListener("click", () => {
     activeFilter = button.dataset.filter;
     document.querySelectorAll(".booking-filter").forEach((item) => item.classList.toggle("is-active", item === button));
+    renderSummary();
     renderBookings();
   }));
+  el("booking-summary").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-summary-filter]");
+    if (!button) return;
+    activeFilter = button.dataset.summaryFilter;
+    document.querySelectorAll(".booking-filter").forEach((item) => item.classList.remove("is-active"));
+    renderSummary();
+    renderBookings();
+  });
   el("close-edit").addEventListener("click", () => el("edit-dialog").close());
   el("refresh-bookings").addEventListener("click", loadBookings);
   loadBookings();
