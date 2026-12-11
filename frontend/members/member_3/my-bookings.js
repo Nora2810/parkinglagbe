@@ -19,7 +19,9 @@
     weekday: "short", month: "short", day: "numeric", year: "numeric",
     hour: "numeric", minute: "2-digit",
   });
-  const canManage = (booking) => ["pending", "confirmed"].includes(booking.status)
+  const canCancel = (booking) => ["pending", "confirmed"].includes(booking.status)
+    && utcDate(booking.start_at).getTime() > Date.now();
+  const canModify = (booking) => booking.status === "pending"
     && utcDate(booking.start_at).getTime() > Date.now();
 
   let bookings = [];
@@ -32,7 +34,8 @@
       return;
     }
     list.innerHTML = bookings.map((booking) => {
-      const manageable = canManage(booking);
+      const cancellable = canCancel(booking);
+      const modifiable = canModify(booking);
       const statusClass = booking.status === "confirmed" ? "is-confirmed"
         : booking.status === "cancelled" ? "is-cancelled" : "";
       return `<article class="booking-card" data-booking-id="${Number(booking.id)}">
@@ -46,10 +49,11 @@
             <div><dt>End</dt><dd>${escapeHtml(formatDateTime(booking.end_at))}</dd></div>
           </dl>
         </div>
-        ${manageable ? `<div class="booking-actions">
-          <button class="secondary-button" type="button" data-action="edit">Change time</button>
-          <button class="cancel-button" type="button" data-action="cancel">Cancel booking</button>
+        ${(modifiable || cancellable) ? `<div class="booking-actions">
+          ${modifiable ? '<button class="secondary-button" type="button" data-action="edit">Change time</button>' : ""}
+          ${cancellable ? '<button class="cancel-button" type="button" data-action="cancel">Cancel booking</button>' : ""}
         </div>` : ""}
+        ${booking.status === "confirmed" && cancellable ? '<p class="booking-note">Confirmed bookings can be cancelled, but their times cannot be changed.</p>' : ""}
       </article>`;
     }).join("");
   }

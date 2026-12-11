@@ -80,6 +80,7 @@ h2 { margin: 0; font-size: 18px; font-weight: 800; }
 .section { margin-bottom: 26px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips [role="group"] { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   border: 1px solid var(--border); background: var(--surface); border-radius: 999px;
   padding: 6px 14px; font-size: 12px; font-weight: 700;

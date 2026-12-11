@@ -8,30 +8,37 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
   <link rel="stylesheet" href="availability.css">
   <link rel="stylesheet" href="my-bookings.css">
 </head>
 <body>
-  <div class="page">
-    <header class="app-header">
-      <a class="brand" href="../../index.html" aria-label="ParkingLagbe home">
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="../../driver.html">
         <span class="brand-mark" aria-hidden="true">P</span>
         <span class="brand-name">ParkingLagbe?</span>
       </a>
-      <nav class="account-nav" aria-label="Account navigation">
-        <a class="bookings-nav-link" href="availability.html">Live availability</a>
-        <span class="role" id="signed-in-user">Driver</span>
-        <button class="secondary-button" id="logout-button" type="button">Log out</button>
+      <nav class="nav" aria-label="Driver navigation">
+        <a class="nav-item" href="../../driver.html">Dashboard</a>
+        <a class="nav-item" href="../../profile.html" data-profile-link>Profile</a>
+        <a class="nav-item" href="../member_1/vehicles.html">My Vehicles</a>
+        <a class="nav-item" href="../member_1/prebook.html">Pre-book a Slot</a>
+        <a class="nav-item" href="availability.html">Live Availability</a>
+        <a class="nav-item is-active" href="my-bookings.html" aria-current="page">My Bookings</a>
+        <a class="nav-item" href="../member_2/auto-assign.html">Auto-assign Slot</a>
       </nav>
-    </header>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
 
-    <main class="bookings-main">
+    <main class="main bookings-main">
       <a class="back-to-availability" href="availability.html"><span aria-hidden="true">←</span> Back to availability</a>
       <section class="bookings-hero">
         <div>
           <p class="eyebrow">YOUR PARKING</p>
           <h1>My bookings</h1>
-          <p class="bookings-lead">View your reservations, change their times, or cancel an upcoming booking.</p>
+          <p class="bookings-lead">Change the time of a pending booking or cancel an upcoming reservation.</p>
         </div>
         <button class="book-button" id="refresh-bookings" type="button">Refresh</button>
       </section>

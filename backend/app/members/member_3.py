@@ -437,8 +437,8 @@ def update_booking(booking_id: int, request: BookingTimeUpdate, user: CurrentDri
             raise HTTPException(status_code=404, detail="Booking not found.")
         if not user_owns_booking(db, booking_id, user["id"]):
             raise HTTPException(status_code=404, detail="Booking not found.")
-        if booking["status"] not in ("pending", "confirmed"):
-            raise HTTPException(status_code=409, detail="Only pending or confirmed bookings can be changed.")
+        if booking["status"] != "pending":
+            raise HTTPException(status_code=409, detail="Only pending bookings can be changed.")
         if booking["start_at"] <= utcnow():
             raise HTTPException(status_code=409, detail="A booking cannot be changed after it has started.")
 

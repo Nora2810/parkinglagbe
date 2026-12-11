@@ -8,23 +8,35 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
   <link rel="stylesheet" href="availability.css">
 </head>
 <body>
-  <div class="page">
-    <header class="app-header">
-      <a class="brand" href="../../index.html" aria-label="ParkingLagbe home">
-        <div class="brand-mark" aria-hidden="true">P</div>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="../../driver.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
         <span class="brand-name">ParkingLagbe?</span>
       </a>
-      <div class="account-nav"><a class="bookings-nav-link" href="my-bookings.html">My bookings</a><span class="role" id="signed-in-user">Driver</span><button class="secondary-button" id="logout-button" type="button">Log out</button></div>
-    </header>
+      <nav class="nav" aria-label="Driver navigation">
+        <a class="nav-item" href="../../driver.html">Dashboard</a>
+        <a class="nav-item" href="../../profile.html" data-profile-link>Profile</a>
+        <a class="nav-item" href="../member_1/vehicles.html">My Vehicles</a>
+        <a class="nav-item" href="../member_1/prebook.html">Pre-book a Slot</a>
+        <a class="nav-item is-active" href="availability.html" aria-current="page">Live Availability</a>
+        <a class="nav-item" href="my-bookings.html">My Bookings</a>
+        <a class="nav-item" href="../member_2/auto-assign.html">Auto-assign Slot</a>
+      </nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
 
-    <main>
+    <main class="main availability-main">
       <section class="hero">
         <div>
           <p class="eyebrow">LIVE AVAILABILITY</p>
-          <h1>Find a free slot,<br><span>right now.</span></h1>
+          <h1>Live Availability</h1>
+          <p class="availability-lead">Choose a parking area and check current slot status before booking.</p>
         </div>
         <p class="live-status" id="live-status" role="status">Refreshing every 5 seconds</p>
       </section>
@@ -122,6 +134,7 @@
   </dialog>
 
   <script src="../../core/api.js"></script>
+  <script src="../../core/account.js"></script>
   <script src="availability.js"></script>
 </body>
 </html>

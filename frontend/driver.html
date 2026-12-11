@@ -22,6 +22,7 @@
         <a class="nav-item" href="members/member_1/vehicles.html">My Vehicles</a>
         <a class="nav-item" href="members/member_1/prebook.html">Pre-book a Slot</a>
         <a class="nav-item" href="members/member_3/availability.html">Live Availability</a>
+        <a class="nav-item" href="members/member_3/my-bookings.html">My Bookings</a>
         <a class="nav-item" href="members/member_2/auto-assign.html">Auto-assign Slot</a>
       </nav>
       <p class="signed-in" id="signed-in-user">Checking account…</p>
@@ -48,10 +49,13 @@
       <section class="section">
         <div class="section-head">
           <h2>My Bookings</h2>
-          <div class="chips" role="group" aria-label="Filter bookings">
-            <button class="chip is-on" type="button" data-filter="all">All</button>
-            <button class="chip" type="button" data-filter="upcoming">Upcoming</button>
-            <button class="chip" type="button" data-filter="past">Past</button>
+          <div class="chips">
+            <div role="group" aria-label="Filter bookings">
+              <button class="chip is-on" type="button" data-filter="all">All</button>
+              <button class="chip" type="button" data-filter="upcoming">Upcoming</button>
+              <button class="chip" type="button" data-filter="past">Past</button>
+            </div>
+            <a class="btn btn-sm" href="members/member_3/my-bookings.html">Manage bookings</a>
           </div>
         </div>
         <div class="table-wrap">
