@@ -92,6 +92,7 @@ class BookingRequest(BaseModel):
 class BookingTimeUpdate(BaseModel):
     start_at: datetime
     end_at: datetime
+    slot_id: int | None = Field(default=None, gt=0)
 
 
 class BookingResponse(BaseModel):
@@ -336,6 +337,51 @@ def my_bookings(user: CurrentDriver) -> dict:
         db.close()
 
 
+@router.get("/bookings/{booking_id}/alternatives", tags=["bookings"])
+def booking_slot_alternatives(booking_id: int, user: CurrentDriver,
+                              start_at: datetime, end_at: datetime) -> dict:
+    """List same-type active slots available for a pending booking's edited window."""
+    start_at = normalize_datetime(start_at)
+    end_at = normalize_datetime(end_at)
+    validate_booking_window(start_at, end_at)
+
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT b.status, b.start_at, s.id, s.code, s.floor, s.slot_type, s.status AS slot_status,
+                   s.area_id, a.name AS area_name
+            FROM bookings b JOIN slots s ON s.id = b.slot_id
+            JOIN parking_areas a ON a.id = s.area_id
+            WHERE b.id = %s AND a.is_active = 1
+        """, (booking_id,))
+        row = cursor.fetchone()
+        if row is None or not user_owns_booking(db, booking_id, user["id"]):
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        if row["status"] != "pending" or row["start_at"] <= utcnow():
+            raise HTTPException(status_code=409, detail="Only upcoming pending bookings can be changed.")
+        current_available = (row["slot_status"] == "active"
+                             and not find_booking_conflict(
+                                 cursor, row["id"], start_at, end_at, booking_id))
+        if current_available:
+            cursor.execute("""
+                SELECT 1 FROM parking_sessions
+                WHERE slot_id=%s AND entry_at < %s
+                  AND (exit_at IS NULL OR exit_at > %s)
+                LIMIT 1
+            """, (row["id"], end_at, start_at))
+            current_available = cursor.fetchone() is None
+        current_slot = ({
+            "id": row["id"], "code": row["code"], "floor": row["floor"],
+            "area_name": row["area_name"], "is_current": True,
+        } if current_available else None)
+        alternatives = find_alternative_slots(cursor, row, start_at, end_at)
+        return {"current_slot": current_slot, "alternatives": alternatives}
+    finally:
+        cursor.close()
+        db.close()
+
+
 @router.get("/slots/{slot_id}/timeline", tags=["availability"])
 def slot_timeline(slot_id: int, user: CurrentDriver, start_at: datetime,
                   end_at: datetime, exclude_booking_id: int | None = None) -> dict:
@@ -442,16 +488,20 @@ def update_booking(booking_id: int, request: BookingTimeUpdate, user: CurrentDri
         if booking["start_at"] <= utcnow():
             raise HTTPException(status_code=409, detail="A booking cannot be changed after it has started.")
 
-        slot = lock_bookable_slot(cursor, booking["slot_id"])
+        slot = lock_bookable_slot(cursor, request.slot_id or booking["slot_id"])
         if slot is None:
-            raise HTTPException(status_code=409, detail="This booking's slot is inactive or in maintenance.")
+            raise HTTPException(status_code=409, detail="This slot is inactive or in maintenance.")
+        cursor.execute("SELECT slot_type FROM slots WHERE id=%s", (booking["slot_id"],))
+        original_slot_type = cursor.fetchone()["slot_type"]
+        if slot["slot_type"] != original_slot_type:
+            raise HTTPException(status_code=422, detail="Choose a slot that matches this vehicle type.")
         if find_booking_conflict(cursor, slot["id"], start_at, end_at, booking_id):
             raise booking_conflict_error(cursor, slot, start_at, end_at)
 
         cursor.execute("""
-            UPDATE bookings SET start_at = %s, end_at = %s, updated_at = %s
+            UPDATE bookings SET slot_id = %s, start_at = %s, end_at = %s, updated_at = %s
             WHERE id = %s
-        """, (start_at, end_at, utcnow(), booking_id))
+        """, (slot["id"], start_at, end_at, utcnow(), booking_id))
         db.commit()
         return BookingResponse(
             id=booking_id, user_id=user["id"], slot_id=slot["id"], slot_code=slot["code"],
