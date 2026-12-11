@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Analytics · Host Panel · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <!-- Map: Leaflet (kept in frontend/vendor) with OpenStreetMap tiles -->
+  <link rel="stylesheet" href="../../vendor/leaflet-1.9.4/leaflet.css">
+  <link rel="stylesheet" href="host-slots.css?v=3">
+  <link rel="stylesheet" href="host-dashboard.css?v=2">
+  <link rel="stylesheet" href="host-analytics.css?v=4">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">P</div>
+        <span class="brand-name">ParkingLagbe?</span>
+      </div>
+      <nav class="nav" aria-label="Host navigation">
+        <a class="nav-item" href="host-dashboard.html">Dashboard</a>
+        <a class="nav-item" href="../../profile.html" data-profile-link>Profile</a>
+        <a class="nav-item" href="host-slots.html">Parking Slots</a>
+        <a class="nav-item" href="host-attendants.html">Attendants</a>
+        <a class="nav-item" href="../member_4/fines.html">Rates &amp; Fines</a>
+        <a class="nav-item" href="../member_4/reviews.html">Reviews</a>
+        <a class="nav-item" href="../member_4/support.html">Support</a>
+        <a class="nav-item" href="host-vouchers.html">Vouchers</a>
+        <a class="nav-item is-active" href="host-analytics.html" aria-current="page">Analytics</a>
+      </nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <div class="page-head">
+        <div>
+          <p class="eyebrow">Host Panel</p>
+          <h1>Analytics &amp; Alerts</h1>
+        </div>
+        <form class="filters" id="filters" aria-label="Date range">
+          <div class="quick" role="group" aria-label="Quick ranges">
+            <button class="chip" type="button" data-range="7">7 days</button>
+            <button class="chip" type="button" data-range="30">30 days</button>
+            <button class="chip" type="button" data-range="month">This month</button>
+            <button class="chip" type="button" data-range="90">90 days</button>
+          </div>
+          <label class="date-field"><span>From</span><input class="input" type="date" id="from" required></label>
+          <label class="date-field"><span>To</span><input class="input" type="date" id="to" required></label>
+          <button class="btn btn-primary" type="submit">Apply</button>
+        </form>
+      </div>
+
+      <p class="message" id="message" role="alert"></p>
+
+      <div class="stats stats-4">
+        <div class="stat is-dark"><p>Revenue · chosen dates</p><strong id="stat-total" class="money-stat">–</strong><span id="stat-total-note"></span></div>
+        <div class="stat"><p>Today</p><strong id="stat-today" class="money-stat">–</strong></div>
+        <div class="stat"><p>This week</p><strong id="stat-week" class="money-stat">–</strong><span>since Saturday</span></div>
+        <div class="stat"><p>This month</p><strong id="stat-month" class="money-stat">–</strong></div>
+      </div>
+
+      <!-- Parking alerts -->
+      <section class="section">
+        <div class="section-head">
+          <h2>Parking alerts</h2>
+          <span class="muted small" id="alerts-updated" aria-live="polite"></span>
+        </div>
+        <div class="alerts">
+          <article class="alert-card" id="alert-full">
+            <header><span class="alert-icon" aria-hidden="true">■</span><h3>Full areas</h3><span class="count" id="count-full">–</span></header>
+            <ul id="list-full"></ul>
+          </article>
+          <article class="alert-card" id="alert-overstay">
+            <header><span class="alert-icon" aria-hidden="true">⏱</span><h3>Overstaying vehicles</h3><span class="count" id="count-overstay">–</span></header>
+            <ul id="list-overstay"></ul>
+          </article>
+          <article class="alert-card" id="alert-maintenance">
+            <header><span class="alert-icon" aria-hidden="true">🔧</span><h3>Slots in maintenance</h3><span class="count" id="count-maintenance">–</span></header>
+            <ul id="list-maintenance"></ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- Map -->
+      <section class="section">
+        <div class="section-head">
+          <h2>Parking areas on the map</h2>
+          <span class="muted small">Live vacancy · revenue for the chosen dates</span>
+        </div>
+        <div class="map-wrap">
+          <div id="map" class="map" role="region" aria-label="Map of parking areas"></div>
+          <aside class="map-side">
+            <p class="lbl">MARKER COLOUR</p>
+            <ul class="legend">
+              <li><span class="dot st-ok"></span>Spaces free</li>
+              <li><span class="dot st-almost_full"></span>Almost full (80 %+)</li>
+              <li><span class="dot st-full"></span>Full</li>
+              <li><span class="dot st-closed"></span>All slots in maintenance</li>
+            </ul>
+            <p class="legend-note">The number on a marker is how many slots are free right now. A red ring means a vehicle is overstaying there.</p>
+            <div id="unlocated"></div>
+            <p class="legend-note">Locations from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (Nominatim).</p>
+          </aside>
+        </div>
+        <details class="table-view">
+          <summary>Show areas as a table</summary>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Area</th><th>Free now</th><th>Occupied</th><th>Maintenance</th><th>Overstaying</th><th>Revenue</th><th>Location</th></tr></thead>
+              <tbody id="area-rows"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <!-- Revenue -->
+      <section class="section">
+        <div class="section-head">
+          <h2>Revenue</h2>
+          <div class="grp" role="group" aria-label="Group revenue by">
+            <button class="grp-btn is-on" type="button" data-group="daily" aria-pressed="true">Daily</button>
+            <button class="grp-btn" type="button" data-group="weekly" aria-pressed="false">Weekly</button>
+            <button class="grp-btn" type="button" data-group="monthly" aria-pressed="false">Monthly</button>
+          </div>
+        </div>
+        <div class="chart-card">
+          <p class="kinds" id="revenue-kinds"></p>
+          <div class="chart" id="revenue-chart"></div>
+          <details class="table-view">
+            <summary>Show as a table</summary>
+            <div class="table-wrap"><table><thead><tr><th>Period</th><th>Revenue</th></tr></thead><tbody id="revenue-rows"></tbody></table></div>
+          </details>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <!-- Peak hours -->
+        <section class="section">
+          <div class="section-head">
+            <h2>Peak hours</h2>
+            <span class="muted small" id="busiest"></span>
+          </div>
+          <div class="chart-card">
+            <p class="kinds">Vehicles parked during each hour of the day (Dhaka time), added up over the chosen dates.</p>
+            <div class="chart chart-hours" id="hours-chart"></div>
+            <details class="table-view">
+              <summary>Show as a table</summary>
+              <div class="table-wrap"><table><thead><tr><th>Hour</th><th>Vehicles</th></tr></thead><tbody id="hours-rows"></tbody></table></div>
+            </details>
+          </div>
+        </section>
+
+        <!-- Most-used slots -->
+        <section class="section">
+          <div class="section-head">
+            <h2>Most-used slots</h2>
+            <span class="muted small" id="usage-note"></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Slot</th><th>Area</th><th>Type</th><th>Stays</th><th>Hours</th><th>Revenue</th></tr></thead>
+              <tbody id="slot-rows"></tbody>
+            </table>
+            <p class="empty" id="slot-empty">Loading…</p>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <div class="chart-tip" id="tip" role="tooltip" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="../../vendor/leaflet-1.9.4/leaflet.js"></script>
+  <script src="../../core/api.js"></script>
+  <script src="host-analytics.js?v=5"></script>
+</body>
+</html>

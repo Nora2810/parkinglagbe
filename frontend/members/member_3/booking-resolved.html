@@ -8,7 +8,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../core/main.css">
-  <link rel="stylesheet" href="booking-resolved.css">
+  <link rel="stylesheet" href="booking-resolved.css?v=2">
+  <link rel="stylesheet" href="../member_2/driver-nav.css?v=1">
 </head>
 <body class="resolved-page">
   <header class="resolved-header">
@@ -66,15 +67,18 @@
         <h2 id="fee-title">Before you pay</h2>
         <dl class="fee-lines">
           <div><dt>Duration</dt><dd id="fee-duration">—</dd></div>
-          <div><dt>Hourly rate</dt><dd>Set by host</dd></div>
-          <div><dt>Subtotal</dt><dd>Calculated after rates are configured</dd></div>
+          <div><dt>Hourly rate</dt><dd id="fee-rate">Set by host</dd></div>
+          <div><dt>Subtotal</dt><dd id="fee-subtotal">Calculated after rates are configured</dd></div>
+          <!-- Member 2 (Humaira)'s part: discount voucher line, fee ids above, voucher box and pay button below -->
+          <div id="fee-discount-line" hidden><dt>Voucher</dt><dd id="fee-discount"></dd></div>
         </dl>
         <div class="voucher">
           <label for="voucher-code">DISCOUNT VOUCHER</label>
-          <div><input id="voucher-code" type="text" placeholder="Enter code" disabled><button type="button" disabled>Apply</button></div>
+          <div><input id="voucher-code" type="text" placeholder="Enter code" maxlength="20" autocomplete="off" disabled><button id="voucher-apply" type="button" disabled>Apply</button></div>
+          <p class="voucher-message" id="voucher-message" role="alert"></p>
         </div>
-        <div class="fee-total"><span>Estimated total</span><strong>—</strong></div>
-        <button class="pay-button" type="button" disabled title="Payment becomes available after host rates and the payment gateway are connected">Payment setup pending</button>
+        <div class="fee-total"><span>Estimated total</span><strong id="fee-total-amount">—</strong></div>
+        <button class="pay-button" id="pay-button" type="button" disabled title="Payment becomes available after host rates and the payment gateway are connected">Payment setup pending</button>
         <div class="payment-status" aria-label="Pending payment, confirmed after payment is verified">
           <span class="pending-badge">PENDING</span><span class="status-arrow">→</span><span class="confirmed-badge">CONFIRMED</span><span class="verified-copy">after payment is verified</span>
         </div>
@@ -84,7 +88,9 @@
   </main>
 
   <script src="../../core/api.js"></script>
+  <!-- Member 2 (Humaira)'s part: the green driver sidebar, same on every driver page -->
+  <script src="../member_2/driver-nav.js?v=2"></script>
   <script src="../../core/account.js"></script>
-  <script src="booking-resolved.js"></script>
+  <script src="booking-resolved.js?v=2"></script>
 </body>
 </html>

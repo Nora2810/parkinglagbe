@@ -7,7 +7,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="host-slots.css?v=3">
+  <!-- Map of the slot's area: Leaflet (kept in frontend/vendor) with OpenStreetMap tiles -->
+  <link rel="stylesheet" href="../../vendor/leaflet-1.9.4/leaflet.css">
+  <link rel="stylesheet" href="host-slots.css?v=9">
 </head>
 <body>
   <div class="shell">
@@ -24,8 +26,8 @@
         <a class="nav-item" href="../member_4/fines.html">Rates &amp; Fines</a>
         <a class="nav-item" href="../member_4/reviews.html">Reviews</a>
         <a class="nav-item" href="../member_4/support.html">Support</a>
-        <a class="nav-item is-disabled" aria-disabled="true">Vouchers</a>
-        <a class="nav-item is-disabled" aria-disabled="true">Analytics</a>
+        <a class="nav-item" href="host-vouchers.html">Vouchers</a>
+        <a class="nav-item" href="host-analytics.html">Analytics</a>
       </nav>
       <p class="signed-in" id="signed-in-user">Checking account…</p>
       <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
@@ -35,7 +37,8 @@
   </div>
 
   <div class="toast" id="toast" role="status"></div>
+  <script src="../../vendor/leaflet-1.9.4/leaflet.js"></script>
   <script src="../../core/api.js"></script>
-  <script src="host-slots.js?v=5"></script>
+  <script src="host-slots.js?v=13"></script>
 </body>
 </html>

@@ -1,0 +1,18 @@
+/* Host Vouchers page: extras on top of host-slots.css, host-dashboard.css and host-attendants.css. */
+
+.code-input { font-family: var(--mono); text-transform: uppercase; }
+.money-stat { font-size: 24px !important; }
+.type-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 0 2px; }
+.type-checks label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.type-checks input { width: 16px; height: 16px; accent-color: var(--green); }
+.hint { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+td.voucher-code { font-family: var(--mono); font-weight: 700; font-size: 14px; white-space: nowrap; }
+td.small-cell { font-size: 12px; }
+.tag.v-active { background: #bfe3c9; }
+.tag.v-inactive { background: #ecece4; color: var(--muted); }
+.tag.v-scheduled { background: #dbe7f7; color: #234a82; }
+.tag.v-expired { background: var(--warn-bg); color: #7a5420; }
+.sub { display: block; font-size: 11px; color: var(--muted); font-weight: 600; }
+/* Keep the table within the page: dates may wrap, the discount stays on one line. */
+#rows td.when { white-space: normal; min-width: 100px; }
+#rows td strong { white-space: nowrap; }

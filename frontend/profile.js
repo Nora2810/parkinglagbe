@@ -180,16 +180,20 @@
         ["Parking Slots", "members/member_2/host-slots.html"],
         ["Attendants", "members/member_2/host-attendants.html"],
         ["Rates & Fines", "members/member_4/fines.html"], ["Reviews", "members/member_4/reviews.html"],
-        ["Support", "members/member_4/support.html"], ["Vouchers"], ["Analytics"]],
+        ["Support", "members/member_4/support.html"],
+        ["Vouchers", "members/member_2/host-vouchers.html"],
+        ["Analytics", "members/member_2/host-analytics.html"]], // Vouchers and Analytics links: Member 2 (Humaira)'s part
     },
     driver: {
       panel: "Driver Panel", home: "driver.html",
       items: [["Dashboard", "driver.html"], PROFILE,
         ["My Vehicles", "members/member_1/vehicles.html"],
+        ["My Bookings", "members/member_3/my-bookings.html"], // Member 2 (Humaira): same menu as every driver page
         ["Pre-book a Slot", "members/member_1/prebook.html"],
         ["Live Availability", "members/member_3/availability.html"],
         ["Auto-assign Slot", "members/member_2/auto-assign.html"],
         ["Parking History", "members/member_4/vehicle-history.html"],
+        ["Vouchers", "members/member_2/driver-vouchers.html"], // Member 2 (Humaira)'s part
         ["Fines", "members/member_4/fines.html"], ["Payments", "members/member_4/payments.html"],
         ["Reviews", "members/member_4/reviews.html"], ["Support", "members/member_4/support.html"]],
     },

@@ -1,0 +1,22 @@
+/* Humaira (23201567) · Member 2: available vouchers (driver). */
+body { background: var(--bg); }
+.lead { max-width: 720px; margin: 0 0 6px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.updated { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
+.voucher-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.voucher-card {
+  display: flex; flex-direction: column; gap: 12px; padding: 20px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+}
+.voucher-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.voucher-off { margin: 0; color: var(--green); font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+.voucher-code {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border: 1px dashed #9db4a6; border-radius: 10px; background: #f7fbe9;
+}
+.voucher-code strong { font: 700 17px var(--mono); letter-spacing: .04em; }
+.voucher-facts { display: grid; gap: 6px; margin: 0; font-size: 13px; }
+.voucher-facts div { display: flex; justify-content: space-between; gap: 12px; }
+.voucher-facts dt { color: var(--muted); }
+.voucher-facts dd { margin: 0; font-weight: 700; text-align: right; }
+.tag.ends-soon { background: var(--warn-bg); color: #7a5420; }
+.empty { border: 1px dashed var(--border); border-radius: var(--radius); background: var(--surface); }

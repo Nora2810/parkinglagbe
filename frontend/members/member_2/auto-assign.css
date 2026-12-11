@@ -65,6 +65,26 @@ button { cursor: pointer; }
 .seg button.is-on { background: var(--deep); border-color: var(--deep); color: #fff; }
 
 .location { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
+.location .is-on { background: var(--lime, #e6f7b8); border-color: #b9d97a; }
+#location-note.is-error { color: #c0392b; font-weight: 600; }
+
+/* OpenStreetMap map of the driver and the free slots (Member 2) */
+.loc-map-box { margin: 4px 0 12px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.loc-map { height: 260px; width: 100%; z-index: 0; background: #e8ece6; cursor: crosshair; }
+.loc-map .leaflet-marker-icon { cursor: pointer; }
+.map-tip { margin: 0; padding: 7px 10px; font-size: 12px; color: var(--muted); }
+.you-pin { background: none; border: none; }
+.you-pin span {
+  display: block; width: 22px; height: 22px; border-radius: 50%; background: #2563eb;
+  border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(37, 99, 235, .35), 0 2px 6px rgba(0, 0, 0, .3);
+}
+.slot-dot { background: none; border: none; }
+.slot-dot span {
+  display: inline-block; transform: translate(-50%, -50%); white-space: nowrap;
+  padding: 3px 7px; border-radius: 999px; background: #fff; color: var(--deep);
+  border: 2px solid var(--deep); font: 700 11px/1.2 var(--mono); box-shadow: 0 2px 5px rgba(0, 0, 0, .25);
+}
+.slot-dot.is-picked span { background: var(--deep); color: var(--accent); font-size: 13px; padding: 4px 9px; }
 
 .btn {
   border: 1px solid var(--border); background: var(--surface); border-radius: 10px;
@@ -113,3 +133,25 @@ button { cursor: pointer; }
 .pick-hint { margin: 10px 0 0; }
 .alts li .tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--deep); color: #fff; font-size: 11px; font-weight: 700; }
 .alts li small { display: block; color: var(--muted); font-size: 12px; }
+/* Fee and discount voucher after booking */
+.fee-head { margin: 18px 0 6px; }
+.fee-rows { margin: 0; }
+.fee-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line, #e2e2d8); font-size: 14px; }
+.fee-rows dt { color: var(--muted, #4d5f55); }
+.fee-rows dd { margin: 0; font-weight: 700; }
+.fee-rows .is-discount dd { color: #1f7a4d; }
+.fee-rows .is-total { border-bottom: 0; font-size: 16px; }
+.voucher-row { display: flex; gap: 8px; margin-top: 12px; }
+.voucher-row input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line, #e2e2d8); border-radius: 10px; font: 600 14px var(--mono, monospace); text-transform: uppercase; }
+.form-message.is-ok { color: #1f7a4d; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* Slots taken for the chosen time: red "Full" (Member 2) */
+.slot-dot.is-full span { background: #c0392b; border-color: #fff; color: #fff; }
+.slot-dot span i { font-style: normal; font-weight: 700; color: #c0392b; margin-left: 4px; }
+.slot-dot.is-picked span i { color: #ffb3a8; }
+.tip-full { color: #c0392b; }
+.spot.is-full { cursor: default; border-color: #f0c4bd; background: #fdf1ef; }
+.tag.tag-full { background: #c0392b; color: #fff; }
+.notice.is-full-notice { background: #fdf1ef; color: #8f2318; border: 1px solid #f0c4bd; }
+.spot.is-full:hover { border-color: #f0c4bd; }

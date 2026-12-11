@@ -345,6 +345,7 @@ class PrebookRequest(BaseModel):
     slot_id: int = Field(gt=0)
     start_at: datetime
     end_at: datetime
+    voucher_code: str | None = Field(default=None, max_length=40)  # Member 2 (Humaira)'s part: discount voucher
 
 
 class PayRequest(BaseModel):
@@ -368,6 +369,12 @@ class PaymentInfo(BaseModel):
     paid_at: datetime | None = None
 
 
+class VoucherApplied(BaseModel):  # Member 2 (Humaira)'s part: discount voucher used on this booking
+    code: str
+    original_amount: float
+    discount_amount: float
+
+
 class PrebookingOut(BaseModel):
     id: int
     status: str  # pending / confirmed / cancelled (not paid in time, or Member 4's feature)
@@ -384,6 +391,7 @@ class PrebookingOut(BaseModel):
     # Set while a pre-booking waits for payment: pay before this or it is cancelled.
     payment_due_at: datetime | None = None
     payment_seconds_left: int | None = None
+    voucher: VoucherApplied | None = None  # Member 2 (Humaira)'s part; fee.amount is already after this discount
 
 
 @dataclass(frozen=True)
@@ -461,11 +469,15 @@ VIEW_SELECT = """
            d.booking_id AS has_details, d.vehicle_type AS d_vehicle_type,
            d.slot_type AS d_slot_type, d.hourly_rate, d.billed_hours, d.amount,
            d.payment_status, d.payment_method, d.transaction_ref, d.paid_at,
-           d.created_at AS reserved_at
+           d.created_at AS reserved_at,
+           /* Member 2 (Humaira)'s part: voucher used on the booking */
+           bv.code AS voucher_code, bv.original_amount AS voucher_original,
+           bv.discount_amount AS voucher_discount
     FROM bookings b
     JOIN slots s ON s.id = b.slot_id
     JOIN parking_areas a ON a.id = s.area_id
     LEFT JOIN prebooking_details d ON d.booking_id = b.id
+    LEFT JOIN booking_vouchers bv ON bv.booking_id = b.id  /* Member 2 (Humaira)'s part */
 """
 
 
@@ -481,8 +493,11 @@ def _legacy_fee(cursor, row: dict, user_id: int) -> dict | None:
     rate = lookup_rate(cursor, vehicle["vehicle_type"], row["slot_type"])
     if rate is None:
         return None
-    return fee_breakdown(vehicle["vehicle_type"], row["slot_type"], rate,
-                         row["start_at"], row["end_at"])
+    fee = fee_breakdown(vehicle["vehicle_type"], row["slot_type"], rate,
+                        row["start_at"], row["end_at"])
+    # Member 2 (Humaira)'s part: take off the discount voucher put on this booking, if any.
+    from backend.app.members.member_2 import booking_voucher_fee
+    return booking_voucher_fee(cursor, row, fee)
 
 
 def _view(cursor, row: dict, user_id: int) -> PrebookingOut:
@@ -506,6 +521,10 @@ def _view(cursor, row: dict, user_id: int) -> PrebookingOut:
                             reference=row["transaction_ref"], paid_at=as_utc(row["paid_at"])),
         payment_due_at=as_utc(payment_due_at(row["reserved_at"])) if waiting else None,
         payment_seconds_left=payment_seconds_left(row["reserved_at"], utcnow()) if waiting else None,
+        # Member 2 (Humaira)'s part: the voucher used on this booking
+        voucher=VoucherApplied(code=row["voucher_code"], original_amount=float(row["voucher_original"]),
+                               discount_amount=float(row["voucher_discount"]))
+        if row.get("voucher_code") else None,
     )
 
 
@@ -585,6 +604,20 @@ def create_prebooking(payload: PrebookRequest, user: CurrentDriver) -> Prebookin
             raise booking_conflict_error(cursor, slot, start_at, end_at)
 
         fee = fee_breakdown(vehicle["vehicle_type"], slot["slot_type"], rate, start_at, end_at)
+
+
+        # ---- Member 2's part: discount voucher ----
+        voucher = None
+        if payload.voucher_code and payload.voucher_code.strip():
+            # Discount voucher, checked here on the server (active, not expired,
+            # right vehicle type, this host's slot). The discounted fee is what is charged.
+            from backend.app.members.member_2 import apply_voucher
+            voucher = apply_voucher(cursor, payload.voucher_code, vehicle_type=vehicle["vehicle_type"],
+                                    slot_id=slot["id"], amount=Decimal(str(fee["amount"])))
+            fee["amount"] = float(voucher["amount"])
+        # ---- end of Member 2's part ----
+
+
         now = utcnow()
         cursor.execute("""INSERT INTO bookings
                           (slot_id, vehicle_plate, start_at, end_at, status, created_at, updated_at)
@@ -598,6 +631,11 @@ def create_prebooking(payload: PrebookRequest, user: CurrentDriver) -> Prebookin
                           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
                        (booking_id, vehicle["id"], fee["vehicle_type"], fee["slot_type"],
                         fee["hourly_rate"], fee["billed_hours"], fee["amount"], now))
+        if voucher:  # Member 2 (Humaira)'s part: save the voucher used on this booking
+            from backend.app.members.member_2 import record_booking_voucher
+            record_booking_voucher(cursor, booking_id, voucher)
+            if voucher["amount"] == 0:  # the voucher covers the whole fee: nothing to pay
+                mark_booking_paid(cursor, booking_id, "Voucher", f"VOUCHER-{voucher['code']}")
         db.commit()
         cursor.execute(VIEW_SELECT + " WHERE b.id = %s", (booking_id,))
         return _view(cursor, cursor.fetchone(), user["id"])

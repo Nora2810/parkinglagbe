@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vouchers · Driver Panel · ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
+  <link rel="stylesheet" href="driver-nav.css?v=1">
+  <link rel="stylesheet" href="driver-vouchers.css?v=1">
+</head>
+<body>
+  <!-- Humaira (23201567) · Member 2: discount vouchers drivers can use right now. -->
+  <main class="main">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Driver Panel</p>
+        <h1>Available Vouchers</h1>
+      </div>
+      <a class="btn btn-primary btn-lg" href="../member_1/prebook.html">Book with a voucher</a>
+    </div>
+    <p class="lead">Discount vouchers you can use right now. Enter the code when you book or pay for a slot
+      in one of the listed parking areas. The discount comes off the parking fee.</p>
+    <p class="message" id="message" role="alert"></p>
+    <p class="updated" id="updated" aria-live="polite"></p>
+    <div class="voucher-grid" id="vouchers" aria-label="Available vouchers"></div>
+    <p class="empty" id="empty" hidden>No vouchers are available right now. Check back later.</p>
+  </main>
+
+  <script src="../../core/api.js"></script>
+  <script src="driver-nav.js?v=2"></script>
+  <script src="driver-vouchers.js?v=1"></script>
+</body>
+</html>
