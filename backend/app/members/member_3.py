@@ -9,7 +9,8 @@ from enum import Enum
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.app.database import (assign_booking_owner, get_db, list_slot_bookings_in_window, list_user_bookings,
+from backend.app.database import (assign_booking_owner, cancel_user_booking, get_db,
+                                  list_slot_bookings_in_window, list_user_bookings,
                                   user_owns_booking, utcnow)
 from backend.app.members.common_auth import CurrentDriver
 
@@ -465,4 +466,29 @@ def update_booking(booking_id: int, request: BookingTimeUpdate, user: CurrentDri
         raise
     finally:
         cursor.close()
+        db.close()
+
+
+@router.delete("/bookings/{booking_id}", tags=["bookings"])
+def cancel_booking(booking_id: int, user: CurrentDriver) -> dict:
+    db = get_db()
+    try:
+        result = cancel_user_booking(db, booking_id, user["id"], utcnow())
+        if result == "not_found":
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        if result == "not_cancellable":
+            raise HTTPException(status_code=409,
+                                detail="Only pending or confirmed bookings can be cancelled.")
+        if result == "already_started":
+            raise HTTPException(status_code=409,
+                                detail="A booking cannot be cancelled after it has started.")
+        db.commit()
+        return {"id": booking_id, "status": "cancelled"}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    finally:
         db.close()

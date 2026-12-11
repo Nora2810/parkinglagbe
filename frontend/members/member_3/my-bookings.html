@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My bookings | ParkingLagbe?</title>
+  <link rel="stylesheet" href="../../core/main.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="availability.css">
+  <link rel="stylesheet" href="my-bookings.css">
+</head>
+<body>
+  <div class="page">
+    <header class="app-header">
+      <a class="brand" href="../../index.html" aria-label="ParkingLagbe home">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <nav class="account-nav" aria-label="Account navigation">
+        <a class="bookings-nav-link" href="availability.html">Live availability</a>
+        <span class="role" id="signed-in-user">Driver</span>
+        <button class="secondary-button" id="logout-button" type="button">Log out</button>
+      </nav>
+    </header>
+
+    <main class="bookings-main">
+      <a class="back-to-availability" href="availability.html"><span aria-hidden="true">←</span> Back to availability</a>
+      <section class="bookings-hero">
+        <div>
+          <p class="eyebrow">YOUR PARKING</p>
+          <h1>My bookings</h1>
+          <p class="bookings-lead">View your reservations, change their times, or cancel an upcoming booking.</p>
+        </div>
+        <button class="book-button" id="refresh-bookings" type="button">Refresh</button>
+      </section>
+
+      <p class="bookings-message" id="bookings-message" role="status"></p>
+      <section class="booking-list" id="booking-list" aria-live="polite">
+        <p class="booking-empty">Loading your bookings…</p>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="edit-dialog" id="edit-dialog" aria-labelledby="edit-title">
+    <form id="edit-booking-form">
+      <p class="eyebrow">UPDATE RESERVATION</p>
+      <h2 id="edit-title">Change booking time</h2>
+      <label class="edit-field">Start time<input name="start_at" type="datetime-local" required></label>
+      <label class="edit-field">End time<input name="end_at" type="datetime-local" required></label>
+      <p class="edit-message" id="edit-message" role="status"></p>
+      <div class="edit-actions">
+        <button class="secondary-button" id="close-edit" type="button">Keep current time</button>
+        <button class="book-button" id="save-edit" type="submit">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="../../core/api.js"></script>
+  <script src="../../core/account.js"></script>
+  <script src="my-bookings.js"></script>
+</body>
+</html>

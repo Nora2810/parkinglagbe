@@ -63,7 +63,13 @@ body {
 .role { color: #dbe7df; font-size: 12px; font-weight: 700; }
 .account-nav { display: flex; align-items: center; gap: 12px; }
 .app-header .secondary-button { background: transparent; color: #fff; border: 1px solid rgb(255 255 255 / 35%); }
+.bookings-nav-link { color: #fff; font-size: 12px; font-weight: 700; text-decoration: none; }
+.bookings-nav-link:hover { color: var(--accent); }
 .my-bookings { margin-top: 28px; }
+.my-bookings-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.my-bookings-heading a { color: var(--green); font-size: 12px; font-weight: 800; text-decoration: none; }
+.my-bookings-heading a:hover { text-decoration: underline; }
+.my-bookings-heading h2 { margin: 0; }
 .my-bookings .record-row { color: var(--muted); font-size: 13px; }
 
 .hero {
@@ -427,6 +433,10 @@ button:focus-visible, .slot:focus-visible { outline: 3px solid var(--green); out
 
 @media (max-width: 760px) {
   .app-header { padding: 0 16px; }
+  .account-nav { gap: 8px; }
+  .account-nav .role { display: none; }
+  .brand-name { font-size: 16px; }
+  .app-header .secondary-button { min-height: 36px; padding: 7px 10px; }
   .page { padding: 0 16px 32px; }
   .hero { margin: 44px 0 40px; flex-direction: column; align-items: flex-start; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

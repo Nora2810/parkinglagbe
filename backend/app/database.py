@@ -226,3 +226,25 @@ def user_owns_booking(db, booking_id: int, user_id: int) -> bool:
         return cursor.fetchone() is not None
     finally:
         cursor.close()
+
+
+def cancel_user_booking(db, booking_id: int, user_id: int, now: datetime) -> str:
+    """Cancel an upcoming pending/confirmed booking owned by this driver."""
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT b.status, b.start_at
+                          FROM bookings b JOIN booking_owners o ON o.booking_id=b.id
+                          WHERE b.id=%s AND o.user_id=%s FOR UPDATE""",
+                       (booking_id, user_id))
+        booking = cursor.fetchone()
+        if booking is None:
+            return "not_found"
+        if booking["status"] not in ("pending", "confirmed"):
+            return "not_cancellable"
+        if booking["start_at"] <= now:
+            return "already_started"
+        cursor.execute("UPDATE bookings SET status='cancelled', updated_at=%s WHERE id=%s",
+                       (now, booking_id))
+        return "cancelled"
+    finally:
+        cursor.close()
