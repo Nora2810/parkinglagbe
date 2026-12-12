@@ -15,6 +15,7 @@
       ["Live Availability", "members/member_3/availability.html"],
       ["Auto-assign Slot", "members/member_2/auto-assign.html"],
       ["Parking History", "members/member_4/vehicle-history.html"],
+      ["Vouchers", "members/member_2/driver-vouchers.html"], // Member 2 (Humaira)'s part
       ["Fines", "members/member_4/fines.html"],
       ["Payments", "members/member_4/payments.html"],
       ["Reviews", "members/member_4/reviews.html"],
@@ -27,7 +28,8 @@
       ["Rates & Fines", "members/member_4/fines.html"],
       ["Reviews", "members/member_4/reviews.html"],
       ["Support", "members/member_4/support.html"],
-      ["Vouchers"], ["Analytics"],
+      ["Vouchers", "members/member_2/host-vouchers.html"],
+      ["Analytics", "members/member_2/host-analytics.html"], // Vouchers and Analytics links: Member 2 (Humaira)'s part
     ],
     admin: [
       ["Home", "index.html"], ["Profile", "profile.html"],

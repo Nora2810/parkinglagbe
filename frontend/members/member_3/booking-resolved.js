@@ -117,4 +117,100 @@
       console.error("Could not load nearby slot bookings:", error);
     }
   });
+
+  /* ------------------------------------------------------------------------
+     Member 2 (Humaira)'s part: the real fee of this booking and a working discount
+     voucher box. The server checks the code (active, not expired, right
+     vehicle type, this host's slot) and the discounted fee is what is charged.
+     Payment itself happens on the Pre-book page (Member 1 / Member 4).
+     ------------------------------------------------------------------------ */
+  const bookingId = data.booking?.id;
+  const voucherInput = el("voucher-code");
+  const voucherButton = el("voucher-apply");
+  const voucherMessage = el("voucher-message");
+  const payButton = el("pay-button");
+  const money = (amount, currency = "BDT") => `${currency} ${Number(amount).toFixed(2)}`;
+  const say = (text, ok = false) => {
+    voucherMessage.textContent = text;
+    voucherMessage.classList.toggle("is-ok", ok);
+  };
+
+  const voucherCall = async (method, body) => {
+    let response;
+    try {
+      response = await window.ParkingLagbeAPI.request(`/api/v1/vouchers/bookings/${encodeURIComponent(bookingId)}`, {
+        method, cache: "no-store", headers: { "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new Error("Cannot reach the server. Try again.");
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const detail = result.detail;
+      throw new Error(typeof detail === "string" ? detail
+        : Array.isArray(detail) ? "Enter a voucher code." : "Could not update the voucher.");
+    }
+    return result;
+  };
+
+  const renderFee = (booking) => {
+    const fee = booking.fee;
+    const voucher = booking.voucher;
+    const currency = fee?.currency || "BDT";
+    const open = booking.status === "pending" && Boolean(fee);
+    el("fee-rate").textContent = fee ? `${money(fee.hourly_rate, currency)} / hour` : "Set by host";
+    el("fee-subtotal").textContent = fee
+      ? `${money(voucher ? voucher.original_amount : fee.amount, currency)} (${fee.billed_hours} h billed)`
+      : "Register this vehicle under My vehicles first";
+    el("fee-discount-line").hidden = !voucher;
+    el("fee-discount").textContent = voucher ? `${voucher.code} −${money(voucher.discount_amount, currency)}` : "";
+    el("fee-total-amount").textContent = fee ? money(fee.amount, currency) : "—";
+    voucherInput.disabled = !open;
+    voucherButton.disabled = !open;
+    voucherInput.readOnly = Boolean(voucher);
+    if (voucher) voucherInput.value = voucher.code;
+    voucherButton.textContent = voucher ? "Remove" : "Apply";
+    payButton.removeAttribute("title");
+    if (booking.status === "confirmed") {
+      payButton.disabled = true;
+      payButton.textContent = booking.payment?.method === "Voucher" ? "Paid in full by the voucher" : "Paid";
+    } else if (booking.status !== "pending") {
+      payButton.disabled = true;
+      payButton.textContent = `Booking ${booking.status}`;
+    } else {
+      payButton.disabled = !fee;
+      payButton.textContent = fee ? `Pay ${money(fee.amount, currency)}` : "Payment unavailable";
+    }
+  };
+
+  const voucherAction = async () => {
+    const removing = voucherButton.textContent === "Remove";
+    const code = voucherInput.value.trim();
+    if (!removing && !code) { say("Enter a voucher code."); return; }
+    voucherButton.disabled = true;
+    try {
+      const booking = await voucherCall(removing ? "DELETE" : "POST", removing ? null : { code });
+      if (removing) voucherInput.value = "";
+      renderFee(booking);
+      say(removing ? "Voucher removed."
+        : booking.status === "confirmed" ? `Voucher ${booking.voucher.code} covers the whole fee. Your booking is confirmed.`
+          : `Voucher ${booking.voucher.code} applied: −${money(booking.voucher.discount_amount, booking.fee.currency)}.`, true);
+    } catch (error) {
+      voucherButton.disabled = false;
+      say(error.message);
+    }
+  };
+
+  if (bookingId) {
+    voucherButton.addEventListener("click", voucherAction);
+    voucherInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); if (!voucherButton.disabled) voucherAction(); }
+    });
+    payButton.addEventListener("click", () => {
+      window.location.href = `../member_1/prebook.html?pay=${encodeURIComponent(bookingId)}`;
+    });
+    voucherCall("GET").then(renderFee).catch((error) => say(error.message));
+  }
+  /* ---------------------------------------------- end of Member 2 (Humaira)'s part */
 })();

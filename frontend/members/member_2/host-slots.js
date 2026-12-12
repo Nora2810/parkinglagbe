@@ -193,6 +193,9 @@
       area: slot.area || "", floor: slot.floor || "", road_no: slot.road_no || "",
       building_name: slot.building_name || "", type: slot.type, status: slot.status,
       hourly_rate: slot.hourly_rate == null ? "" : String(slot.hourly_rate),
+      // Exact spot picked on the map (null = the slot uses its area's position).
+      latitude: slot.location_source === "pin" ? slot.latitude ?? null : null,
+      longitude: slot.location_source === "pin" ? slot.longitude ?? null : null,
     };
     const title = mode === "new" ? "Add New Slot" : mode === "edit" ? `Edit ${slot.code}` : `Slot ${slot.code}`;
     const dis = readonly ? "disabled" : "";
@@ -277,8 +280,21 @@
             <div class="preview-tags" id="pv-tags"></div>
             <dl class="preview-details" id="pv-details"></dl>
           </div>
-          <div class="map-box">
-            <div><strong>🗺 Map coming soon</strong><br>Pinning the slot's location on a map will be introduced soon.</div>
+          <div class="map-box has-map" id="map-box">
+            <div class="map-bar">
+              ${readonly ? "" : `<form class="map-search" id="map-search" role="search" novalidate>
+                <input class="input" id="map-q" type="search" maxlength="120" autocomplete="off"
+                  placeholder="Search a place, e.g. Bashundhara City" aria-label="Search a place on the map">
+                <button class="btn btn-sm" type="submit" id="map-go">Search</button>
+              </form>`}
+              <button class="btn btn-sm map-full-btn" type="button" id="map-full" aria-pressed="false">⛶ Full screen</button>
+            </div>
+            <ul class="map-results" id="map-results" hidden></ul>
+            <div class="slot-map" id="slot-map" role="region" aria-label="Map of the slot's area"></div>
+            <div class="map-foot">
+              <span id="map-note">${readonly ? "" : "Click the map to pick the slot's spot — Area, Road no. and House are filled in for you."}</span>
+              <button class="btn btn-sm" type="button" id="find-on-map">Find on map</button>
+            </div>
           </div>
         </section>
       </div>
@@ -305,6 +321,8 @@
 
     // Map position of the typed area: asked from the server (saved area first,
     // then the built-in Dhaka list), a moment after the host stops typing.
+    // "Find on map" also searches OpenStreetMap (Nominatim) - only on that click,
+    // never while typing, as Nominatim's usage policy asks.
     let place = { area: "", source: "" };
     let placeTimer = null;
     function lookupPlace() {
@@ -322,10 +340,14 @@
     }
     function positionHtml() {
       const at = (p) => `${Number(p.latitude).toFixed(4)}, ${Number(p.longitude).toFixed(4)}`;
+      if (draft.latitude !== null && draft.latitude !== undefined) {
+        return `${at(draft)} <span class="missing">(picked on the map)</span>`;
+      }
       switch (place.source) {
         case "saved": return `${at(place)} <span class="missing">(saved)</span>`;
+        case "osm": return `${at(place)} <span class="missing">(OpenStreetMap)</span>`;
         case "dhaka_list": return `${at(place)} <span class="missing">(auto: Dhaka list)</span>`;
-        case "unknown": return `<span class="missing">Not in Dhaka list — found by name only</span>`;
+        case "unknown": return `<span class="missing">Not found yet — press “Find on map”</span>`;
         case "checking": return `<span class="missing">Checking…</span>`;
         case "error": return `<span class="missing">Could not check</span>`;
         default: return `<span class="missing">From the area</span>`;
@@ -360,6 +382,215 @@
         ? `Heads up: this slot has ${slot.upcoming_bookings} upcoming booking(s). They are not cancelled automatically.`
         : "Maintenance mode hides this slot from booking and availability counts until you reactivate it.";
     }
+    // The slot on an OpenStreetMap map (Leaflet). The host can click anywhere
+    // (or drag the pin): the spot is named with OpenStreetMap on the server and
+    // Area, Road no. and House / building are filled in. Without a picked spot
+    // the pin shows the typed area's position.
+    let slotMap = null;
+    let pin = null;
+    let shownAt = "";
+    let pickedLabel = "";
+    const picked = () => draft.latitude !== null && draft.latitude !== undefined;
+    function placePin(at) {
+      if (pin) { pin.setLatLng(at); return; }
+      pin = L.marker(at, {
+        alt: "Slot position", draggable: !readonly, autoPan: true,
+        icon: L.divIcon({ className: "slot-pin", html: "<span>P</span>", iconSize: [30, 30], iconAnchor: [15, 30] }),
+      }).addTo(slotMap);
+      if (!readonly) pin.on("dragend", () => pickSpot(pin.getLatLng()));
+    }
+    function drawMap() {
+      const note = $("#map-note");
+      if (!window.L) { note.textContent = "The map could not load (no internet?)."; return; }
+      if (!slotMap) {
+        slotMap = L.map($("#slot-map"), { scrollWheelZoom: false }).setView([23.7806, 90.407], 11);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        }).addTo(slotMap);
+        if (!readonly) {
+          $("#slot-map").classList.add("is-pickable");
+          slotMap.on("click", (e) => pickSpot(e.latlng));
+        }
+      }
+      let at = null;
+      let zoom = 15;
+      if (picked()) {
+        at = [Number(draft.latitude), Number(draft.longitude)];
+        zoom = Math.max(slotMap.getZoom(), 17);
+      } else if (place.latitude !== undefined && place.latitude !== null) {
+        at = [Number(place.latitude), Number(place.longitude)];
+        zoom = place.source === "dhaka_list" ? 14 : 15;
+      }
+      if (at) {
+        placePin(at);
+        pin.bindTooltip(picked() ? "Slot spot" : (place.name || place.area || "Area"));
+        const key = at.join(",");
+        if (key !== shownAt) { slotMap.setView(at, zoom); shownAt = key; } // re-centre only when the pin moves
+      } else if (pin) {
+        pin.remove();
+        pin = null;
+        shownAt = "";
+      }
+      if (picked()) {
+        note.textContent = pickedLabel || `Spot picked on the map (${Number(draft.latitude).toFixed(5)}, ${Number(draft.longitude).toFixed(5)}). Drag the pin to adjust.`;
+        return;
+      }
+      const text = {
+        saved: "Saved position of this area.",
+        osm: `Found on OpenStreetMap${place.label ? `: ${place.label}` : ""}.`,
+        dhaka_list: "Approximate centre from the built-in Dhaka list. Press “Find on map” for the OpenStreetMap position.",
+        unknown: "Not found yet. Press “Find on map”, or click the spot on the map.",
+        checking: "Checking…",
+        error: "Could not check the position.",
+      }[place.source];
+      note.textContent = text || (readonly ? "" : "Click the map to pick the slot's spot — Area, Road no. and House are filled in for you.");
+    }
+
+    // Fill a form field as if the host typed it. A field the previous pick
+    // filled is emptied when the new spot has nothing for it; typed values stay.
+    const lastFill = {};
+    function fill(name, value) {
+      const input = view.querySelector(`[name="${name}"]`);
+      if (!value) {
+        if (lastFill[name] && input.value === lastFill[name]) { input.value = ""; draft[name] = ""; }
+        lastFill[name] = "";
+        return;
+      }
+      lastFill[name] = value;
+      input.value = value;
+      draft[name] = value;
+      input.classList.remove("is-invalid");
+      const msg = view.querySelector(`[data-err="${name}"]`);
+      if (msg) msg.textContent = "";
+    }
+    let pickSeq = 0;
+    async function pickSpot(latlng) {
+      const seq = ++pickSeq;
+      draft.latitude = Number(latlng.lat.toFixed(6));
+      draft.longitude = Number(latlng.lng.toFixed(6));
+      if (searchMark) { searchMark.remove(); searchMark = null; }
+      $("#map-results").hidden = true;
+      // Keep the map still where the host clicked; only zoom in from the city view.
+      const at = [draft.latitude, draft.longitude];
+      shownAt = at.join(",");
+      if (slotMap.getZoom() < 16) slotMap.setView(at, 17);
+      pickedLabel = "Naming this spot with OpenStreetMap…";
+      refreshPreview();
+      try {
+        const found = await api(`/place-at?latitude=${draft.latitude}&longitude=${draft.longitude}`);
+        if (seq !== pickSeq) return; // the host clicked somewhere else meanwhile
+        if (found.found) {
+          fill("area", found.area);
+          fill("road_no", found.road_no);
+          fill("building_name", found.building_name);
+          pickedLabel = `Picked on the map: ${found.label || found.area}. Drag the pin to adjust.`;
+          lookupPlace();
+        } else {
+          pickedLabel = "OpenStreetMap has no name for this spot. The pin is kept; type the area yourself.";
+        }
+      } catch (error) {
+        if (seq !== pickSeq) return;
+        pickedLabel = `${error.message}`;
+      }
+      refreshPreview();
+    }
+    // Search box: jump to a place (area, building, shop, road...), then the
+    // host clicks the exact spot. Searches only on Enter / Search, as
+    // Nominatim's rules do not allow search-as-you-type.
+    let searchMark = null;
+    function goTo(r) {
+      $("#map-results").hidden = true;
+      if (!slotMap) return;
+      const at = [r.latitude, r.longitude];
+      // An area opens at street level (its outline can cover half the city);
+      // a building, shop or road opens close enough to click the exact spot.
+      slotMap.setView(at, r.kind === "area" ? 15 : 18);
+      if (searchMark) searchMark.remove();
+      searchMark = L.circleMarker(at, { radius: 10, color: "#c0392b", weight: 2, fillOpacity: 0.12, interactive: false })
+        .addTo(slotMap)
+        .bindTooltip(esc(r.name), { permanent: true, direction: "top", offset: [0, -10] });
+      $("#map-note").textContent = `Showing ${r.label}. Now click the exact spot for the slot.`;
+    }
+    if (!readonly) {
+      const results = $("#map-results");
+      let found = [];
+      $("#map-search").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const q = $("#map-q").value.trim().replace(/\s+/g, " ");
+        if (q.length < 2) { toast("Type at least 2 letters to search.", true); return; }
+        const go = $("#map-go");
+        go.disabled = true;
+        go.textContent = "Searching…";
+        try {
+          found = (await api(`/place-search?q=${encodeURIComponent(q)}`)).results;
+          if (found.length === 1) { goTo(found[0]); return; }
+          results.innerHTML = found.length
+            ? found.map((r, i) => `<li><button type="button" data-i="${i}"><b>${esc(r.name)}</b><span>${esc(r.label)}</span></button></li>`).join("")
+            : `<li class="empty">Nothing called “${esc(q)}” was found near Dhaka. Try another name.</li>`;
+          results.hidden = false;
+          results.querySelector("button")?.focus();
+        } catch (error) {
+          toast(error.message, true);
+        } finally {
+          go.disabled = false;
+          go.textContent = "Search";
+        }
+      });
+      results.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-i]");
+        if (b) goTo(found[Number(b.dataset.i)]);
+      });
+      results.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { results.hidden = true; $("#map-q").focus(); e.stopPropagation(); }
+      });
+    }
+
+    // Full screen: the map box covers the window; Esc or the button closes it.
+    const mapBox = $("#map-box");
+    function setFull(on) {
+      mapBox.classList.toggle("is-full", on);
+      document.body.classList.toggle("map-full-open", on);
+      const b = $("#map-full");
+      b.textContent = on ? "✕ Exit full screen" : "⛶ Full screen";
+      b.setAttribute("aria-pressed", String(on));
+      if (slotMap) {
+        on ? slotMap.scrollWheelZoom.enable() : slotMap.scrollWheelZoom.disable();
+        setTimeout(() => slotMap.invalidateSize(), 60);
+      }
+      if (on) $("#map-q")?.focus();
+    }
+    $("#map-full").addEventListener("click", () => setFull(!mapBox.classList.contains("is-full")));
+    function onEsc(e) {
+      if (!mapBox.isConnected) { document.removeEventListener("keydown", onEsc); return; }
+      if (e.key === "Escape" && mapBox.classList.contains("is-full") && $("#map-results").hidden) setFull(false);
+    }
+    document.addEventListener("keydown", onEsc);
+    window.addEventListener("hashchange", () => document.body.classList.remove("map-full-open"), { once: true });
+
+    $("#find-on-map").addEventListener("click", async () => {
+      const typed = draft.area.trim().replace(/\s+/g, " ");
+      if (!typed) { toast("Type an area first.", true); return; }
+      const button = $("#find-on-map");
+      button.disabled = true;
+      button.textContent = "Searching…";
+      try {
+        place = await api(`/place-lookup?area=${encodeURIComponent(typed)}&osm=1`);
+        draft.latitude = null; // show the area itself; click the map again to pick a spot
+        draft.longitude = null;
+        pickedLabel = "";
+        refreshPreview();
+        if (place.source === "unknown") toast(`OpenStreetMap has no place called “${typed}” in Dhaka.`, true);
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        button.disabled = false;
+        button.textContent = "Find on map";
+      }
+    });
+    const baseRefresh = refreshPreview;
+    refreshPreview = () => { baseRefresh(); drawMap(); };
+
     lookupPlace();
     refreshPreview();
 

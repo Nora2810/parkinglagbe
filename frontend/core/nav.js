@@ -17,6 +17,7 @@
       ["Live Availability", "members/member_3/availability.html"],
       ["Auto-assign Slot", "members/member_2/auto-assign.html"],
       ["Parking History", "members/member_4/vehicle-history.html"],
+      ["Vouchers", "members/member_2/driver-vouchers.html"], // Member 2 (Humaira)'s part
       ["Fines", "members/member_4/fines.html"],
       ["Payments", "members/member_4/payments.html"],
       ["Reviews", "members/member_4/reviews.html"],

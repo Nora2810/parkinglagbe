@@ -85,3 +85,9 @@
   .timeline-tools { width: 100%; justify-content: space-between; }
   .fee-card > h2 { margin-bottom: 24px; }
 }
+/* Member 2 (Humaira)'s part: discount voucher messages */
+.voucher input { text-transform: uppercase; }
+.voucher-message { min-height: 16px; margin: 8px 0 0; color: #9b2c2c; font-size: 11px; font-weight: 600; }
+.voucher-message.is-ok { color: #1f7a4d; }
+#fee-discount { color: #1f7a4d; }
+.fee-lines > div[hidden] { display: none; }

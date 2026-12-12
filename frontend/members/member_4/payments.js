@@ -38,7 +38,8 @@
           <td class="when">${esc(p.for)}</td>
           <td class="code">${esc(p.vehicle_plate || "—")}<span class="sub">${esc(p.slot_code || "")}${p.area_name ? ` · ${esc(p.area_name)}` : ""}</span></td>
           <td>${esc(p.method)}${p.card_type ? `<span class="sub">${esc(p.card_type)}</span>` : ""}</td>
-          <td class="num">${esc(money(p.amount, p.currency))}</td>
+          <td class="num">${esc(money(p.amount, p.currency))}${/* Member 2 (Humaira)'s part: voucher */ p.voucher
+            ? `<span class="sub">Voucher ${esc(p.voucher.code)} −${esc(money(p.voucher.discount_amount, p.currency))}</span>` : ""}</td>
           <td><span class="tag s-${esc(p.status)}">${esc(STATUS[p.status] || p.status)}</span>
             ${p.note ? `<span class="sub">${esc(p.note)}</span>` : ""}</td>
           <td class="code">${esc(p.reference || "—")}</td>
