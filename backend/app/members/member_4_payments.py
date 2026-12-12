@@ -570,14 +570,10 @@ LEGACY_BOOKINGS = """
     SELECT CONCAT('B-', b.id) AS tran_id, 'booking' AS kind, b.id AS ref_id, d.amount,
            d.payment_method AS method, 'paid' AS status, d.paid_at AS created_at, d.paid_at,
            d.transaction_ref AS reference, NULL AS card_type, NULL AS note,
-           s.code AS slot_code, a.name AS area_name, b.vehicle_plate,
-           /* Member 2 (Humaira)'s part: voucher used on the booking */
-           bv.code AS voucher_code, bv.original_amount AS voucher_original,
-           bv.discount_amount AS voucher_discount
+           s.code AS slot_code, a.name AS area_name, b.vehicle_plate
     FROM bookings b JOIN booking_owners o ON o.booking_id = b.id
     JOIN prebooking_details d ON d.booking_id = b.id
     JOIN slots s ON s.id = b.slot_id JOIN parking_areas a ON a.id = s.area_id
-    LEFT JOIN booking_vouchers bv ON bv.booking_id = b.id  /* Member 2's part */
     WHERE o.user_id = %s AND d.payment_status = 'paid'
       AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.kind = 'booking' AND p.ref_id = b.id
                       AND p.status IN ('paid', 'refund_due'))
@@ -597,13 +593,9 @@ PAYMENT_ROWS = """
            COALESCE(p.bank_tran_id, p.tran_id) AS reference, p.card_type, p.note,
            COALESCE(sb.code, sf.code, sw.code) AS slot_code,
            COALESCE(ab.name, af.name, aw.name) AS area_name,
-           COALESCE(b.vehicle_plate, x.vehicle_plate, w.vehicle_plate) AS vehicle_plate,
-           /* Member 2 (Humaira)'s part: voucher used on the booking */
-           bv.code AS voucher_code, bv.original_amount AS voucher_original,
-           bv.discount_amount AS voucher_discount
+           COALESCE(b.vehicle_plate, x.vehicle_plate, w.vehicle_plate) AS vehicle_plate
     FROM payments p
     LEFT JOIN bookings b ON p.kind = 'booking' AND b.id = p.ref_id
-    LEFT JOIN booking_vouchers bv ON bv.booking_id = b.id  /* Member 2's part */
     LEFT JOIN slots sb ON sb.id = b.slot_id LEFT JOIN parking_areas ab ON ab.id = sb.area_id
     LEFT JOIN violations x ON p.kind = 'fine' AND x.id = p.ref_id
     LEFT JOIN slots sf ON sf.id = x.slot_id LEFT JOIN parking_areas af ON af.id = sf.area_id
@@ -620,11 +612,7 @@ def _payment_out(r: dict) -> dict:
             "method": r["method"] or "—", "status": r["status"],
             "date": as_utc(r["paid_at"] or r["created_at"]), "reference": r["reference"],
             "card_type": r["card_type"], "note": r["note"], "slot_code": r["slot_code"],
-            "area_name": r["area_name"], "vehicle_plate": r["vehicle_plate"],
-            
-            # Member 2's part: discount voucher used on a pre-booking (amount is after the discount)
-            "voucher": {"code": r["voucher_code"], "original_amount": float(r["voucher_original"]),
-                        "discount_amount": float(r["voucher_discount"])} if r.get("voucher_code") else None}
+            "area_name": r["area_name"], "vehicle_plate": r["vehicle_plate"]}
 
 
 @payments_router.get("/mine")

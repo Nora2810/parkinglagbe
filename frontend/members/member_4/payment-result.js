@@ -26,9 +26,7 @@
         <div class="card-head"><strong>${esc(p.for)}</strong><span class="tag s-${esc(p.status)}">${esc(p.status.replace("_", " "))}</span></div>
         <p>${esc(NOTE[p.status] || "")}</p>
         <dl>
-          ${/* Member 2 (Humaira)'s part: voucher on the receipt */ p.voucher ? `<dt>Fee</dt><dd>${esc(money(p.voucher.original_amount, p.currency))}</dd>
-          <dt>Voucher</dt><dd><span class="code">${esc(p.voucher.code)}</span> −${esc(money(p.voucher.discount_amount, p.currency))}</dd>` : ""}
-          <dt>Amount${/* Member 2 (Humaira)'s part */ p.voucher ? " paid" : ""}</dt><dd>${esc(money(p.amount, p.currency))}</dd>
+          <dt>Amount</dt><dd>${esc(money(p.amount, p.currency))}</dd>
           <dt>Method</dt><dd>${esc(p.method)}${p.card_type ? ` · ${esc(p.card_type)}` : ""}</dd>
           <dt>Vehicle</dt><dd>${esc(p.vehicle_plate || "—")}${p.slot_code ? ` · slot ${esc(p.slot_code)}` : ""}</dd>
           <dt>Date</dt><dd>${esc(when(p.date))}</dd>

@@ -9,7 +9,9 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="members/member_2/host-slots.css?v=3">
   <link rel="stylesheet" href="members/member_2/host-dashboard.css?v=2">
-  <link rel="stylesheet" href="attendant.css?v=2">
+  <link rel="stylesheet" href="core/gate-log.css?v=1">
+  <link rel="stylesheet" href="attendant.css?v=3">
+  <link rel="stylesheet" href="core/ui.css?v=1">
 </head>
 <body>
   <div class="shell">
@@ -26,6 +28,7 @@
         <a class="nav-item" href="#parked" data-nav="parked">Parked Now <span class="nav-count" id="nav-parked"></span></a>
         <a class="nav-item" href="#arrivals" data-nav="arrivals">Expected Arrivals <span class="nav-count" id="nav-arrivals"></span></a>
         <a class="nav-item" href="#recent" data-nav="recent">Recently Left</a>
+        <a class="nav-item" href="#gate-history" data-nav="gate-history">Gate History</a>
       </nav>
       <p class="signed-in" id="signed-in-user">Checking account…</p>
       <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
@@ -41,6 +44,7 @@
       </div>
 
       <p class="message" id="message" role="alert"></p>
+      <p class="gate-banner" id="gate-banner" hidden></p>
 
       <!-- Dashboard -->
       <section class="view" data-view="dashboard">
@@ -52,7 +56,7 @@
         </div>
         <section class="section">
           <div class="section-head">
-            <h2>All slots</h2>
+            <h2 id="board-title">Slots at your gate</h2>
             <a class="btn btn-sm btn-primary" href="#entry-exit">Record entry or exit</a>
           </div>
           <div class="slot-board" id="slot-board"></div>
@@ -115,6 +119,12 @@
         </div>
       </section>
 
+      <!-- Gate history -->
+      <section class="view" data-view="gate-history" hidden>
+        <p class="muted small view-note">Every vehicle logged at your gate, with its stay, overstay, parking fee and fine.</p>
+        <div id="gate-log"></div>
+      </section>
+
       <!-- Recently left -->
       <section class="view" data-view="recent" hidden>
         <div class="table-wrap">
@@ -130,7 +140,8 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="core/api.js"></script>
-  <script src="attendant.js?v=2"></script>
+  <script src="core/gate-log.js?v=1"></script>
+  <script src="attendant.js?v=3"></script>
   <script src="members/member_4/attendant-cash.js?v=1"></script>
 </body>
 </html>
