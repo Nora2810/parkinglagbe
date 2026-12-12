@@ -68,6 +68,8 @@ Discount Voucher Management (host and driver)
         POST   /api/v1/vouchers/bookings/{id}     apply a voucher to my unpaid pending booking
         DELETE /api/v1/vouchers/bookings/{id}     take the voucher off it again
 
+    A voucher can cover all of the host's slots or only the slots the host
+    picks (voucher_slots); drivers see exactly where each one works.
     A voucher belongs to the host who made it, so it only works on that host's
     slots. It applies when it is turned on, the current time is inside its
     validity period, and the vehicle type is one it allows (none chosen = all).
@@ -973,6 +975,8 @@ class AssignedSlot(BaseModel):
     in_location: bool
     latitude: float | None = None     # the slot's stored position
     longitude: float | None = None
+    # Vouchers usable at this slot now for this vehicle type: [{code, label}] (Member 2 vouchers)
+    discounts: list[dict] = []
 
 
 class OccupiedSlot(AssignedSlot):
@@ -1202,13 +1206,18 @@ def assign_preview(payload: AssignRequest, user: CurrentDriver):
             raise HTTPException(status_code=error.status_code, detail={
                 "message": error.detail, "occupied": jsonable_encoder(occupied)})
         fallback, message = _message(matched, ranked[0], payload.vehicle_type)
+        available = [_assigned(s) for s in ranked if s["in_location"]]
+        nearby = [_assigned(s) for s in ranked if not s["in_location"]][:10]
+        chosen = _assigned(ranked[0])
+        # Show which slots have a voucher the driver can use (only the offering host's slots).
+        offers = slot_discounts(cursor, [s.id for s in available + nearby], payload.vehicle_type.value)
+        for s in [chosen, *available, *nearby]:
+            s.discounts = offers.get(s.id, [])
         return AssignPreview(
             occupied=occupied,
             location=payload.location, matched_areas=[a["name"] for a in matched],
-            slot=_assigned(ranked[0]), fallback=fallback, message=message,
-            radius_km=NEARBY_KM,
-            available=[_assigned(s) for s in ranked if s["in_location"]],
-            nearby=[_assigned(s) for s in ranked if not s["in_location"]][:10],
+            slot=chosen, fallback=fallback, message=message,
+            radius_km=NEARBY_KM, available=available, nearby=nearby,
         )
     finally:
         cursor.close()
@@ -1323,6 +1332,13 @@ def ensure_voucher_schema() -> None:
             created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
             INDEX ix_vouchers_host (host_id),
             FOREIGN KEY (host_id) REFERENCES users(id) ON DELETE CASCADE)""")
+        # The slots a voucher covers. No rows = every slot of the host who made it.
+        cursor.execute("""CREATE TABLE IF NOT EXISTS voucher_slots (
+            voucher_id INT NOT NULL, slot_id INT NOT NULL,
+            PRIMARY KEY (voucher_id, slot_id),
+            INDEX ix_voucher_slots_slot (slot_id),
+            FOREIGN KEY (voucher_id) REFERENCES vouchers(id) ON DELETE CASCADE,
+            FOREIGN KEY (slot_id) REFERENCES slots(id) ON DELETE CASCADE)""")
         # What a booking actually got, kept even if the voucher is edited or deleted.
         cursor.execute("""CREATE TABLE IF NOT EXISTS booking_vouchers (
             booking_id INT PRIMARY KEY, voucher_id INT NULL, code VARCHAR(20) NOT NULL,
@@ -1363,8 +1379,15 @@ def compute_discount(amount: Decimal, discount_type: str, value: Decimal) -> tup
     return discount, amount - discount
 
 
+ALL_TYPES = frozenset(t.value for t in SlotType)
+
+
 def split_types(stored: str | None) -> list[str]:
-    return [t for t in (stored or "").split(",") if t]
+    """Stored "Bike,Car" -> ["Bike", "Car"]. Empty means every vehicle type, and so
+    does a voucher with every type ticked (saved before that was normalised): both
+    come back as [] so every page shows "All types"."""
+    types = [t for t in (stored or "").split(",") if t]
+    return [] if ALL_TYPES <= set(types) else types
 
 
 def voucher_state(voucher: dict, now: datetime) -> str:
@@ -1378,10 +1401,22 @@ def voucher_state(voucher: dict, now: datetime) -> str:
     return "active"
 
 
-def voucher_problem(voucher: dict, now: datetime, vehicle_type: str, slot_host_id: int | None) -> str | None:
-    """Why this voucher cannot be used for this booking, or None if it can."""
+def voucher_covers(voucher_host_id: int, voucher_slot_ids, slot_host_id: int | None,
+                   slot_id: int | None) -> bool:
+    """Is this slot one the voucher works at? Only the issuing host's slots,
+    and of those only the picked ones when the host picked any."""
+    if slot_host_id is None or int(slot_host_id) != int(voucher_host_id):
+        return False
+    picked = {int(s) for s in (voucher_slot_ids or ())}
+    return not picked or (slot_id is not None and int(slot_id) in picked)
+
+
+def voucher_problem(voucher: dict, now: datetime, vehicle_type: str, slot_host_id: int | None,
+                    slot_id: int | None = None) -> str | None:
+    """Why this voucher cannot be used for this booking, or None if it can.
+    voucher["slot_ids"] (optional) = the slots the host picked for it."""
     code = voucher["code"]
-    if slot_host_id is None or int(slot_host_id) != int(voucher["host_id"]):
+    if not voucher_covers(voucher["host_id"], voucher.get("slot_ids"), slot_host_id, slot_id):
         return f"Voucher {code} cannot be used at this parking slot."
     state = voucher_state(voucher, now)
     if state == "inactive":
@@ -1396,9 +1431,102 @@ def voucher_problem(voucher: dict, now: datetime, vehicle_type: str, slot_host_i
     return None
 
 
+def voucher_places(voucher: dict, host_slots: list[dict]) -> list[dict]:
+    """The active slots a voucher works at, for showing drivers where to use it:
+    the host's slots, only the picked ones if any were picked, and only slots
+    of the vehicle types the voucher allows. host_slots rows need: id, host_id,
+    code, slot_type, floor, area_id, area_name, road_no, building_name."""
+    types = split_types(voucher.get("vehicle_types"))
+    places = []
+    for s in host_slots:
+        if not voucher_covers(voucher["host_id"], voucher.get("slot_ids"), s["host_id"], s["id"]):
+            continue
+        if types and s["slot_type"] not in types:
+            continue
+        places.append({"slot_id": s["id"], "code": s["code"], "area_id": s["area_id"], "area": s["area_name"],
+                       "road_no": s.get("road_no"), "building_name": s.get("building_name"),
+                       "floor": s["floor"], "type": s["slot_type"],
+                       "address": address_label(s["area_name"], s.get("road_no"), s.get("building_name"))})
+    return sorted(places, key=lambda pl: (pl["area"].lower(), pl["code"]))
+
+
 def discount_label(discount_type: str, value: Decimal | float) -> str:
     value = Decimal(str(value)).normalize()
     return f"{value:f}% off" if discount_type == "percent" else f"{_m1().CURRENCY} {value:f} off"
+
+
+def _picked_slots(cursor, voucher_ids) -> dict[int, list[int]]:
+    """voucher id -> the slot ids the host picked for it (missing = all their slots)."""
+    ids = sorted({int(v) for v in voucher_ids})
+    if not ids:
+        return {}
+    marks = ", ".join(["%s"] * len(ids))
+    cursor.execute(f"SELECT voucher_id, slot_id FROM voucher_slots WHERE voucher_id IN ({marks})", tuple(ids))
+    out: dict[int, list[int]] = {}
+    for row in cursor.fetchall():
+        row = _as_dict(cursor, row)
+        out.setdefault(int(row["voucher_id"]), []).append(int(row["slot_id"]))
+    return out
+
+
+_HOST_SLOTS = """
+    SELECT s.id, s.host_id, s.code, s.slot_type, s.floor, s.road_no, s.building_name, s.status,
+           a.id AS area_id, a.name AS area_name
+    FROM slots s JOIN parking_areas a ON a.id = s.area_id
+"""
+
+
+def _active_slots_of(cursor, host_ids) -> list[dict]:
+    hosts = sorted({int(h) for h in host_ids})
+    if not hosts:
+        return []
+    marks = ", ".join(["%s"] * len(hosts))
+    cursor.execute(_HOST_SLOTS + f""" WHERE s.status = 'active' AND a.is_active = 1
+                   AND s.host_id IN ({marks}) ORDER BY a.name, s.code""", tuple(hosts))
+    return [_as_dict(cursor, r) for r in cursor.fetchall()]
+
+
+def _live_vouchers(cursor, now: datetime) -> list[dict]:
+    """Vouchers drivers can use right now, each with its picked slot ids."""
+    cursor.execute("""SELECT id, host_id, code, discount_type, discount_value, vehicle_types,
+                             valid_from, valid_until, is_active
+                      FROM vouchers
+                      WHERE is_active = 1 AND valid_from <= %s AND valid_until >= %s
+                      ORDER BY valid_until, code""", (now, now))
+    vouchers = [_as_dict(cursor, r) for r in cursor.fetchall()]
+    picked = _picked_slots(cursor, [v["id"] for v in vouchers])
+    for v in vouchers:
+        v["slot_ids"] = picked.get(int(v["id"]), [])
+    return vouchers
+
+
+def _host_names(cursor, host_ids) -> dict[int, str]:
+    """host id -> the host's name, shown on the driver's voucher cards."""
+    ids = sorted({int(h) for h in host_ids if h is not None})
+    if not ids:
+        return {}
+    marks = ", ".join(["%s"] * len(ids))
+    cursor.execute(f"SELECT id, full_name FROM users WHERE id IN ({marks})", tuple(ids))
+    return {int(r["id"]): r["full_name"] for r in (_as_dict(cursor, x) for x in cursor.fetchall())}
+
+
+def slot_discounts(cursor, slot_ids, vehicle_type: str) -> dict[int, list[dict]]:
+    """slot id -> vouchers a driver could use there now for this vehicle type
+    (shown on the auto-assign slot cards)."""
+    ids = sorted({int(s) for s in slot_ids})
+    if not ids:
+        return {}
+    marks = ", ".join(["%s"] * len(ids))
+    cursor.execute(f"SELECT id, host_id FROM slots WHERE id IN ({marks})", tuple(ids))
+    hosts = {int(r["id"]): r["host_id"] for r in (_as_dict(cursor, x) for x in cursor.fetchall())}
+    now = utcnow()
+    out: dict[int, list[dict]] = {}
+    for v in _live_vouchers(cursor, now):
+        for sid in ids:
+            if voucher_problem(v, now, vehicle_type, hosts.get(sid), sid) is None:
+                out.setdefault(sid, []).append(
+                    {"code": v["code"], "label": discount_label(v["discount_type"], v["discount_value"])})
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1419,10 +1547,11 @@ def apply_voucher(cursor, raw_code: str, *, vehicle_type: str, slot_id: int, amo
     if voucher is None:
         raise HTTPException(status_code=404, detail="Voucher code not found.")
     voucher = _as_dict(cursor, voucher)
+    voucher["slot_ids"] = _picked_slots(cursor, [voucher["id"]]).get(int(voucher["id"]), [])
     cursor.execute("SELECT host_id FROM slots WHERE id = %s", (slot_id,))
     slot = cursor.fetchone()
     slot_host = None if slot is None else (slot["host_id"] if isinstance(slot, dict) else slot[0])
-    problem = voucher_problem(voucher, utcnow(), vehicle_type, slot_host)
+    problem = voucher_problem(voucher, utcnow(), vehicle_type, slot_host, slot_id)
     if problem:
         raise HTTPException(status_code=422, detail=problem)
     original = Decimal(str(amount)).quantize(CENT, ROUND_HALF_UP)
@@ -1470,9 +1599,9 @@ def booking_voucher_fee(cursor, row: dict, fee: dict | None) -> dict | None:
 
 
 def booking_slot_changed(cursor, booking_id: int, slot_id: int) -> None:
-    """A booking moved to another slot: keep its voucher only if the new slot
-    belongs to the same host (Member 3's change-booking route calls this)."""
-    cursor.execute("""SELECT bv.original_amount, v.host_id FROM booking_vouchers bv
+    """A booking moved to another slot: keep its voucher only if the voucher
+    also covers the new slot (Member 3's change-booking route calls this)."""
+    cursor.execute("""SELECT bv.original_amount, bv.voucher_id, v.host_id FROM booking_vouchers bv
                       LEFT JOIN vouchers v ON v.id = bv.voucher_id
                       WHERE bv.booking_id = %s""", (booking_id,))
     found = cursor.fetchone()
@@ -1481,7 +1610,9 @@ def booking_slot_changed(cursor, booking_id: int, slot_id: int) -> None:
     voucher = _as_dict(cursor, found)
     cursor.execute("SELECT host_id FROM slots WHERE id = %s", (slot_id,))
     slot = _as_dict(cursor, cursor.fetchone())
-    if voucher["host_id"] is not None and slot["host_id"] == voucher["host_id"]:
+    picked = _picked_slots(cursor, [voucher["voucher_id"]]).get(int(voucher["voucher_id"]), []) \
+        if voucher["voucher_id"] is not None else []
+    if voucher["host_id"] is not None and voucher_covers(voucher["host_id"], picked, slot["host_id"], slot_id):
         return
     cursor.execute("""UPDATE prebooking_details SET amount = %s
                       WHERE booking_id = %s AND payment_status = 'unpaid'""",
@@ -1501,6 +1632,7 @@ class VoucherIn(BaseModel):
     valid_from: datetime
     valid_until: datetime
     vehicle_types: list[SlotType] = Field(default_factory=list)  # empty = every vehicle type
+    slot_ids: list[int] = Field(default_factory=list, max_length=500)  # empty = all of the host's slots
     is_active: bool = True
 
     @field_validator("code")
@@ -1519,7 +1651,9 @@ class VoucherIn(BaseModel):
         return self
 
     def types_text(self) -> str:
-        return ",".join(sorted({t.value for t in self.vehicle_types}))
+        """Every type ticked is saved like none ticked: "" = all vehicle types."""
+        chosen = {t.value for t in self.vehicle_types}
+        return "" if chosen >= ALL_TYPES else ",".join(sorted(chosen))
 
 
 class VoucherStatusIn(BaseModel):
@@ -1537,8 +1671,12 @@ _LIST_SELECT = """
 """
 
 
-def _voucher_out(row: dict, now: datetime) -> dict:
+def _voucher_out(row: dict, now: datetime, my_slots: list[dict] | None = None) -> dict:
+    """my_slots: the host's slots (any status), for the "Where" column."""
+    slot_ids = row.get("slot_ids") or []
+    places = voucher_places({**row, "slot_ids": slot_ids}, my_slots) if my_slots is not None else []
     return {"id": row["id"], "code": row["code"], "discount_type": row["discount_type"],
+            "slot_ids": slot_ids, "all_slots": not slot_ids, "places": places,
             "discount_value": float(row["discount_value"]),
             "label": discount_label(row["discount_type"], row["discount_value"]),
             "vehicle_types": split_types(row["vehicle_types"]),
@@ -1555,7 +1693,33 @@ def _one(cursor, voucher_id: int, host_id: int) -> dict:
     row = cursor.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Voucher not found.")
+    row = _as_dict(cursor, row)
+    row["slot_ids"] = _picked_slots(cursor, [voucher_id]).get(int(voucher_id), [])
     return row
+
+
+def _my_slots(cursor, host_id: int) -> list[dict]:
+    """All of a host's slots (any status), for picking which ones a voucher covers."""
+    cursor.execute(_HOST_SLOTS + " WHERE s.host_id = %s ORDER BY a.name, s.code", (host_id,))
+    return [_as_dict(cursor, r) for r in cursor.fetchall()]
+
+
+def _save_voucher_slots(cursor, voucher_id: int, host_id: int, slot_ids: list[int]) -> None:
+    """Store the picked slots; every one must be this host's own slot."""
+    wanted = sorted({int(s) for s in slot_ids})
+    if wanted:
+        mine = {int(s["id"]) for s in _my_slots(cursor, host_id)}
+        if not set(wanted) <= mine:
+            raise HTTPException(status_code=422, detail="Choose only your own parking slots for this voucher.")
+    cursor.execute("DELETE FROM voucher_slots WHERE voucher_id = %s", (voucher_id,))
+    for sid in wanted:
+        cursor.execute("INSERT INTO voucher_slots (voucher_id, slot_id) VALUES (%s, %s)", (voucher_id, sid))
+
+
+def _slot_out(s: dict) -> dict:
+    return {"id": s["id"], "code": s["code"], "area": s["area_name"], "floor": s["floor"],
+            "type": s["slot_type"], "status": s["status"],
+            "address": address_label(s["area_name"], s.get("road_no"), s.get("building_name"))}
 
 
 def _duplicate(exc: Exception) -> bool:
@@ -1570,8 +1734,12 @@ def list_vouchers(host: CurrentHost) -> dict:
         cursor.execute(_LIST_SELECT + " WHERE v.host_id = %s GROUP BY v.id ORDER BY v.created_at DESC, v.id DESC",
                        (host["id"],))
         now = utcnow()
-        vouchers = [_voucher_out(row, now) for row in cursor.fetchall()]
+        rows = [_as_dict(cursor, r) for r in cursor.fetchall()]
+        picked = _picked_slots(cursor, [r["id"] for r in rows])
+        my_slots = _my_slots(cursor, host["id"])
+        vouchers = [_voucher_out({**r, "slot_ids": picked.get(int(r["id"]), [])}, now, my_slots) for r in rows]
         return {"vouchers": vouchers, "types": [t.value for t in SlotType], "currency": _m1().CURRENCY,
+                "my_slots": [_slot_out(s) for s in my_slots],
                 "summary": {"total": len(vouchers),
                             "active": sum(v["state"] == "active" for v in vouchers),
                             "times_used": sum(v["times_used"] for v in vouchers),
@@ -1599,8 +1767,10 @@ def create_voucher(payload: VoucherIn, host: CurrentHost) -> dict:
                 raise HTTPException(status_code=409, detail=CODE_TAKEN) from exc
             raise
         voucher_id = cursor.lastrowid
+        _save_voucher_slots(cursor, voucher_id, host["id"], payload.slot_ids)
         db.commit()
-        return {"voucher": _voucher_out(_one(cursor, voucher_id, host["id"]), utcnow())}
+        return {"voucher": _voucher_out(_one(cursor, voucher_id, host["id"]), utcnow(),
+                                        _my_slots(cursor, host["id"]))}
     except Exception:
         db.rollback()
         raise
@@ -1628,8 +1798,10 @@ def edit_voucher(voucher_id: int, payload: VoucherIn, host: CurrentHost) -> dict
             if _duplicate(exc):
                 raise HTTPException(status_code=409, detail=CODE_TAKEN) from exc
             raise
+        _save_voucher_slots(cursor, voucher_id, host["id"], payload.slot_ids)
         db.commit()
-        return {"voucher": _voucher_out(_one(cursor, voucher_id, host["id"]), utcnow())}
+        return {"voucher": _voucher_out(_one(cursor, voucher_id, host["id"]), utcnow(),
+                                        _my_slots(cursor, host["id"]))}
     except Exception:
         db.rollback()
         raise
@@ -1834,37 +2006,54 @@ def remove_from_booking(booking_id: int, user: CurrentDriver):
         db.close()
 
 @voucher_driver_router.get("/available")
-def available_vouchers(user: CurrentDriver) -> dict:
-    """Vouchers a driver can use right now: turned on, inside their validity
-    period, and from a host who has at least one active slot (with its areas)."""
+def available_vouchers(user: CurrentDriver,
+                       area: str | None = Query(None, max_length=100),
+                       slot_id: int | None = Query(None, gt=0),
+                       vehicle_type: SlotType | None = None) -> dict:
+    """Vouchers a driver can use right now, each with the exact places it works
+    at (slot ID, area, road, house/building, floor). Only hosts who offer a
+    voucher are listed, and only at the slots that voucher covers.
+
+    area          only vouchers usable in this parking area (name, any case)
+    slot_id       only vouchers usable at this slot
+    vehicle_type  only vouchers (and places) for this vehicle type
+    `areas` lists every area that has a voucher, for the filter.
+    """
     now = utcnow()
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute("""SELECT id, host_id, code, discount_type, discount_value, vehicle_types,
-                                 valid_from, valid_until
-                          FROM vouchers
-                          WHERE is_active = 1 AND valid_from <= %s AND valid_until >= %s
-                          ORDER BY valid_until, code""", (now, now))
-        vouchers = cursor.fetchall()
-        areas: dict[int, list[str]] = {}
-        hosts = sorted({v["host_id"] for v in vouchers})
-        if hosts:
-            marks = ", ".join(["%s"] * len(hosts))
-            cursor.execute(f"""SELECT DISTINCT s.host_id, a.name FROM slots s
-                               JOIN parking_areas a ON a.id = s.area_id
-                               WHERE s.status = 'active' AND s.host_id IN ({marks})
-                               ORDER BY a.name""", tuple(hosts))
-            for row in cursor.fetchall():
-                areas.setdefault(row["host_id"], []).append(row["name"])
-        return {"now": _m1().as_utc(now), "vouchers": [{
-            "code": v["code"],
-            "label": discount_label(v["discount_type"], v["discount_value"]),
-            "discount_type": v["discount_type"], "discount_value": float(v["discount_value"]),
-            "vehicle_types": split_types(v["vehicle_types"]),
-            "valid_from": _m1().as_utc(v["valid_from"]), "valid_until": _m1().as_utc(v["valid_until"]),
-            "areas": areas[v["host_id"]],
-        } for v in vouchers if v["host_id"] in areas]}
+        vouchers = _live_vouchers(cursor, now)
+        slots = _active_slots_of(cursor, [v["host_id"] for v in vouchers])
+        wanted_area = normalize_place(area) if area else None
+        names = _host_names(cursor, [v["host_id"] for v in vouchers])
+        out, all_areas = [], set()
+        for v in vouchers:
+            types = split_types(v["vehicle_types"])
+            if vehicle_type is not None and types and vehicle_type.value not in types:
+                continue
+            places = voucher_places(v, slots)
+            if vehicle_type is not None:
+                places = [pl for pl in places if pl["type"] == vehicle_type.value]
+            all_areas.update(pl["area"] for pl in places)
+            if wanted_area:
+                places = [pl for pl in places if normalize_place(pl["area"]) == wanted_area]
+            if slot_id is not None:
+                places = [pl for pl in places if pl["slot_id"] == slot_id]
+            if not places:
+                continue  # nowhere to use it (with these filters)
+            out.append({
+                "code": v["code"],
+                "host_name": names.get(int(v["host_id"]), "Host"),
+                "label": discount_label(v["discount_type"], v["discount_value"]),
+                "discount_type": v["discount_type"], "discount_value": float(v["discount_value"]),
+                "vehicle_types": types,
+                "valid_from": _m1().as_utc(v["valid_from"]), "valid_until": _m1().as_utc(v["valid_until"]),
+                "all_slots": not v["slot_ids"],
+                "areas": sorted({pl["area"] for pl in places}, key=str.lower),
+                "places": places,
+            })
+        return {"now": _m1().as_utc(now), "areas": sorted(all_areas, key=str.lower), "vouchers": out}
     finally:
         cursor.close()
         db.close()

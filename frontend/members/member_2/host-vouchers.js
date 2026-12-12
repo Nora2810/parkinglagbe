@@ -20,10 +20,11 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
   const STATE = { active: "Active", inactive: "Inactive", scheduled: "Not started", expired: "Expired" };
-  const FIELDS = ["code", "discount_type", "discount_value", "valid_from", "valid_until", "vehicle_types"];
+  const FIELDS = ["code", "discount_type", "discount_value", "valid_from", "valid_until", "vehicle_types", "slot_ids"];
   const form = $("form");
   let vouchers = [];
   let types = [];
+  let mySlots = []; // the host's own slots, to pick which ones a voucher covers
   let editing = null; // voucher being edited, or null when adding
   let toastTimer = null;
 
@@ -83,19 +84,26 @@
     $("stat-used").textContent = s.times_used;
     $("stat-given").textContent = money(s.discount_given, data.currency);
 
+    mySlots = data.my_slots || [];
     $("rows").innerHTML = vouchers.map((v) => `
       <tr>
         <td class="voucher-code">${esc(v.code)}</td>
         <td><strong>${esc(v.label)}</strong></td>
-        <td class="small-cell">${v.vehicle_types.length ? esc(v.vehicle_types.join(", ")) : "All types"}</td>
-        <td class="when">${esc(when(v.valid_from))}</td>
-        <td class="when">${esc(when(v.valid_until))}</td>
+        <td class="small-cell">${typesText(v.vehicle_types)}</td>
+        <td class="where">${whereText(v)}</td>
+        <td class="when">${dateTime(v.valid_from)}</td>
+        <td class="when">${dateTime(v.valid_until)}</td>
         <td><span class="tag v-${esc(v.state)}">${esc(STATE[v.state])}</span></td>
-        <td class="num">${v.times_used}${v.times_used ? `<span class="sub">${esc(money(v.discount_given, data.currency))} off</span>` : ""}</td>
-        <td class="actions">
-          <button class="btn btn-sm" type="button" data-edit="${v.id}">Edit</button>
-          <button class="btn btn-sm" type="button" data-toggle="${v.id}">${v.is_active ? "Deactivate" : "Activate"}</button>
-          <button class="btn btn-sm btn-danger" type="button" data-delete="${v.id}">Delete</button>
+        <td class="num used">${v.times_used}${v.times_used ? `<span class="sub">${esc(money(v.discount_given, data.currency))} off</span>` : ""}</td>
+        <td class="row-actions-cell">
+          <details class="dd act-dd">
+            <summary aria-label="Actions for ${esc(v.code)}">Actions</summary>
+            <div class="act-menu" role="menu">
+              <button type="button" role="menuitem" data-edit="${v.id}">Edit</button>
+              <button type="button" role="menuitem" data-toggle="${v.id}">${v.is_active ? "Deactivate" : "Activate"}</button>
+              <button type="button" role="menuitem" class="is-danger" data-delete="${v.id}">Delete</button>
+            </div>
+          </details>
         </td>
       </tr>`).join("");
     $("empty").hidden = vouchers.length > 0;
@@ -106,6 +114,71 @@
         <label><input type="checkbox" value="${esc(t)}"> ${esc(t)}</label>`).join("");
     }
   }
+
+  // Under the vehicle boxes: say "All types" when none or every one is ticked.
+  function typesHint() {
+    const n = $("vehicle_types").querySelectorAll("input:checked").length;
+    $("types-hint").textContent = !n ? "Leave all unticked to allow every vehicle type."
+      : n === types.length ? "All types: drivers with any vehicle can use it." : "Only the ticked vehicle types can use it.";
+  }
+  $("vehicle_types").addEventListener("change", typesHint);
+
+  // Every type ticked reads as "All types", like none ticked.
+  const typesText = (list) => (!list.length || list.length === types.length ? "All types" : esc(list.join(", ")));
+  // Date on one line, time under it.
+  const dateTime = (iso) => {
+    const d = toDate(iso);
+    return `${esc(d.toLocaleDateString([], { dateStyle: "medium" }))}<span class="sub">${esc(d.toLocaleTimeString([], { timeStyle: "short" }))}</span>`;
+  };
+
+  // Where a voucher works: a dropdown ("All my slots (14)" / "3 slots") that opens the list of slots.
+  function whereText(v) {
+    if (!v.places.length) {
+      return `<span class="warn-text">${v.all_slots ? "You have no slots yet" : "No matching slots"}</span>`;
+    }
+    const title = v.all_slots ? `All my slots (${v.places.length})`
+      : v.places.length === 1 ? `Only ${v.places[0].code}` : `${v.places.length} chosen slots`;
+    return `
+      <details class="dd where-dd">
+        <summary>${esc(title)}</summary>
+        <ul>${v.places.map((p) => `
+          <li><span class="where-slot">${esc(p.code)}</span>
+            <span>${esc(p.address)}<small>Floor ${esc(p.floor)} · ${esc(p.type)}</small></span></li>`).join("")}</ul>
+      </details>`;
+  }
+  // Only one dropdown (slot list or actions) open at a time; a click elsewhere,
+  // Esc, or choosing an action closes it.
+  document.addEventListener("click", (e) => {
+    document.querySelectorAll(".dd[open]").forEach((d) => {
+      if (!d.contains(e.target) || e.target.closest(".act-menu button")) d.open = false;
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") document.querySelectorAll(".dd[open]").forEach((d) => { d.open = false; });
+  });
+
+  function drawSlotPicks(selected = []) {
+    const box = $("slot_ids");
+    box.innerHTML = mySlots.length
+      ? mySlots.map((sl) => `
+        <label class="slot-pick">
+          <input type="checkbox" value="${sl.id}" ${selected.includes(sl.id) ? "checked" : ""}>
+          <span><strong>${esc(sl.code)}</strong> · ${esc(sl.type)} · Floor ${esc(sl.floor)}${sl.status !== "active" ? ' <em>(maintenance)</em>' : ""}
+            <small>${esc(sl.address)}</small></span>
+        </label>`).join("")
+      : '<p class="hint">You have no parking slots yet. Add slots under Parking Slots first.</p>';
+  }
+
+  function setScope(scope) {
+    form.querySelector(`input[name="scope"][value="${scope}"]`).checked = true;
+    $("slot_ids").hidden = scope !== "some";
+    $("scope-hint").textContent = scope === "some"
+      ? "Drivers can use it only at the slots you tick. They see the slot ID, area and building."
+      : "Drivers can use it at every slot you have, now and later.";
+  }
+  form.addEventListener("change", (e) => {
+    if (e.target.name === "scope") { setScope(e.target.value); $("slot_ids").classList.remove("is-invalid"); form.querySelector('[data-err="slot_ids"]').textContent = ""; }
+  });
 
   async function load() {
     render(await api());
@@ -143,9 +216,6 @@
     form.reset();
     $("form-title").textContent = voucher ? `Edit ${voucher.code}` : "New voucher";
     $("save").textContent = voucher ? "Save changes" : "Create voucher";
-    $("form-note").textContent = voucher
-      ? "Changes apply to new bookings. Bookings that already used this voucher keep their discount."
-      : "Drivers enter this code when they pre-book one of your slots. The discount comes off the booking fee.";
     const boxes = [...$("vehicle_types").querySelectorAll("input")];
     if (voucher) {
       $("code").value = voucher.code;
@@ -153,18 +223,21 @@
       $("discount_value").value = voucher.discount_value;
       $("valid_from").value = toLocalInput(voucher.valid_from);
       $("valid_until").value = toLocalInput(voucher.valid_until);
-      $("is_active").checked = voucher.is_active;
       boxes.forEach((b) => { b.checked = voucher.vehicle_types.includes(b.value); });
+      drawSlotPicks(voucher.slot_ids);
+      setScope(voucher.all_slots ? "all" : "some");
     } else {
+      drawSlotPicks([]);
+      setScope("all");
       const start = new Date();
       start.setSeconds(0, 0);
       const end = new Date(start.getTime() + 30 * 24 * 3600 * 1000);
       end.setHours(23, 59, 0, 0);
       $("valid_from").value = toLocalInput(start.toISOString());
       $("valid_until").value = toLocalInput(end.toISOString());
-      $("is_active").checked = true;
     }
     updateValueLabel();
+    typesHint();
     form.hidden = false;
     form.scrollIntoView({ behavior: "smooth", block: "start" });
     $("code").focus();
@@ -190,12 +263,17 @@
     if (!from) errors.valid_from = "Choose when the voucher starts.";
     if (!until) errors.valid_until = "Choose when the voucher ends.";
     else if (from && new Date(until) <= new Date(from)) errors.valid_until = "The voucher must end after it starts.";
+    const some = form.querySelector('input[name="scope"]:checked').value === "some";
+    const slotIds = some ? [...$("slot_ids").querySelectorAll("input:checked")].map((b) => Number(b.value)) : [];
+    if (some && !slotIds.length) errors.slot_ids = "Tick at least one slot, or choose “All my slots”.";
     const body = {
       code, discount_type: type, discount_value: rawValue,
       valid_from: from ? new Date(from).toISOString() : null,
       valid_until: until ? new Date(until).toISOString() : null,
       vehicle_types: [...$("vehicle_types").querySelectorAll("input:checked")].map((b) => b.value),
-      is_active: $("is_active").checked,
+      slot_ids: slotIds,
+      // Drivers can use a voucher during its validity period; turning it off is in the Actions menu.
+      is_active: editing ? editing.is_active : true,
     };
     return { body, errors };
   }

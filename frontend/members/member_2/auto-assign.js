@@ -292,6 +292,10 @@
   const fmtTime = (iso) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   const distance = (km) => (km === null || km === undefined ? "" : ` · ${km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`} away`);
 
+  // Vouchers the driver can use at this slot (only the hosts who offer them, at the slots they chose).
+  const discountTags = (slot) => (slot.discounts || []).map((d) =>
+    `<span class="tag tag-discount" title="Voucher ${esc(d.code)}: ${esc(d.label)} at this slot">${esc(d.label)} · ${esc(d.code)}</span>`).join("");
+
   function slotCard(slot) {
     return `
       <div class="slot-card">
@@ -300,6 +304,7 @@
           <strong>${esc(slot.area_name)} · Floor ${esc(slot.floor)}</strong>
           <span>${esc(slot.type)} slot${distance(slot.distance_km)}</span>
           ${slot.address ? `<span>${esc(slot.address)}</span>` : ""}
+          ${slot.discounts?.length ? `<span class="card-discounts">${discountTags(slot)}</span>` : ""}
         </div>
       </div>`;
   }
@@ -320,7 +325,7 @@
       <li>
         <button type="button" class="spot ${picked ? "is-picked" : ""}" data-slot-id="${s.id}"
           role="radio" aria-checked="${picked}">
-          <span><span class="code">${esc(s.code)}</span>${showArea ? ` · ${esc(s.area_name)}` : ""} · Floor ${esc(s.floor)}${nearest ? `<span class="tag tag-soft">Nearest</span>` : ""}${picked ? `<span class="tag">Selected</span>` : ""}
+          <span><span class="code">${esc(s.code)}</span>${showArea ? ` · ${esc(s.area_name)}` : ""} · Floor ${esc(s.floor)}${nearest ? `<span class="tag tag-soft">Nearest</span>` : ""}${picked ? `<span class="tag">Selected</span>` : ""}${discountTags(s)}
             ${s.address ? `<small>${esc(s.address)}</small>` : ""}</span>
           <span class="muted">${distanceText(s.distance_km)}</span>
         </button>
@@ -396,6 +401,7 @@
     if (state.selectedId && state.selectedId !== state.preview?.slot.id) body.slot_id = state.selectedId;
     try {
       const booking = await api("/api/v1/auto-assign/book", { method: "POST", body: JSON.stringify(body) });
+      state.booked = { slotId: booking.slot.id, vehicleType: body.vehicle_type, offers: [] };
       state.preview = null;
       showResult(`
         ${slotCard(booking.slot)}
@@ -444,6 +450,9 @@
             value="${v ? esc(v.code) : ""}" ${v ? "readonly" : ""} aria-label="Voucher code">
           <button class="btn" id="voucher-action" type="button">${v ? "Remove" : "Apply"}</button>
         </div>` : ""}
+      ${b.status === "pending" && !v && state.booked?.offers.length ? `
+        <p class="offer-line">Vouchers for this slot:
+          ${state.booked.offers.map((o) => `<button class="offer" type="button" data-offer="${esc(o.code)}">${esc(o.code)} · ${esc(o.label)}</button>`).join("")}</p>` : ""}
       <p class="form-message ${ok ? "is-ok" : ""}" id="voucher-message" role="alert">${esc(note)}</p>
       ${paid ? `<p class="notice is-success">${b.payment.method === "Voucher"
         ? "The voucher covers the whole fee, so booking is <strong>Confirmed</strong>."
@@ -454,6 +463,11 @@
 
   async function loadFee(id) {
     try {
+      // Vouchers usable at the booked slot (shown as one-tap buttons under the code box).
+      if (state.booked) {
+        const q = new URLSearchParams({ slot_id: state.booked.slotId, vehicle_type: state.booked.vehicleType });
+        state.booked.offers = await api(`/api/v1/vouchers/available?${q}`).then((d) => d.vouchers).catch(() => []);
+      }
       renderFee(await api(`/api/v1/vouchers/bookings/${id}`));
     } catch (error) {
       const box = $("booking-fee");
@@ -481,6 +495,8 @@
 
   resultBody.addEventListener("click", (e) => {
     if (e.target.closest("#voucher-action")) voucherAction();
+    const offer = e.target.closest("[data-offer]");
+    if (offer) { $("voucher-code").value = offer.dataset.offer; voucherAction(); }
   });
   resultBody.addEventListener("keydown", (e) => {
     if (e.target.id === "voucher-code" && e.key === "Enter") { e.preventDefault(); $("voucher-action").click(); }

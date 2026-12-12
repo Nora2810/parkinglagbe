@@ -1,8 +1,7 @@
 /* Humaira (23201567) · Member 2: available vouchers (driver). */
 body { background: var(--bg); }
-.lead { max-width: 720px; margin: 0 0 6px; color: var(--muted); font-size: 14px; line-height: 1.55; }
 .updated { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
-.voucher-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.voucher-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; align-items: start; }
 .voucher-card {
   display: flex; flex-direction: column; gap: 12px; padding: 20px;
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
@@ -20,3 +19,46 @@ body { background: var(--bg); }
 .voucher-facts dd { margin: 0; font-weight: 700; text-align: right; }
 .tag.ends-soon { background: var(--warn-bg); color: #7a5420; }
 .empty { border: 1px dashed var(--border); border-radius: var(--radius); background: var(--surface); }
+
+/* Area / vehicle filter and where each voucher works */
+.filters { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 0 14px; }
+.filter { display: grid; gap: 4px; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.filter select { min-width: 190px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); font-family: inherit; font-size: 14px; font-weight: 600; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.places { border-top: 1px solid var(--border); padding-top: 10px; }
+/* The slot list is a dropdown: closed shows "Valid at … · 14 slots ▾" */
+.places summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: #fafaf6; }
+.places summary::-webkit-details-marker { display: none; }
+.places summary:hover { border-color: #b9c7bd; }
+.places summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.places[open] summary { border-color: var(--green); background: #f2f8e4; margin-bottom: 10px; }
+.places-count { display: inline-flex; align-items: center; gap: 8px; flex: none; font-size: 12px; font-weight: 800; color: var(--ink); }
+.places-count::after { content: ""; width: 6px; height: 6px; border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform .15s; }
+.places[open] .places-count::after { transform: rotate(-135deg) translateY(-1px); }
+.places-head { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.places ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 220px; overflow-y: auto; }
+.places li { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; }
+.place-code { flex: none; padding: 2px 7px; border-radius: 6px; background: #1d2b22; color: #d8f06a; font: 700 12px var(--mono); }
+.place-text strong { display: block; font-weight: 700; }
+.place-text small { color: var(--muted); font-size: 12px; }
+
+/* Areas a voucher covers, as chips under "Offered by" */
+.voucher-facts .fact-areas { align-items: center; }
+.area-chip { padding: 2px 9px; border-radius: 999px; background: #e7f0df; color: #1f4a2c; font-size: 12px; font-weight: 700; }
+/* Areas dropdown: "Dhanmondi +4 ▾" opens a small list over the card */
+.areas-dd { position: relative; display: inline-block; text-align: left; }
+.areas-dd summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 999px; background: #e7f0df; color: #1f4a2c; font-size: 12px; font-weight: 700; }
+.areas-dd summary::-webkit-details-marker { display: none; }
+.areas-dd summary::after { content: ""; width: 5px; height: 5px; border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform .15s; }
+.areas-dd[open] summary::after { transform: rotate(-135deg) translateY(-1px); }
+.areas-dd summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.areas-dd .more { padding: 0 6px; border-radius: 999px; background: #1f4a2c; color: #fff; font-size: 11px; }
+.areas-dd ul { position: absolute; z-index: 10; top: calc(100% + 6px); right: 0; min-width: 170px; max-height: 220px;
+  overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 28px rgba(20, 35, 25, .16); }
+.areas-dd li { padding: 6px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.areas-dd li:hover { background: #f2f4ec; }

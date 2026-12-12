@@ -98,3 +98,46 @@ def test_fixed_discount_above_100_is_fine():
 def test_discount_label():
     assert discount_label("percent", Decimal("25.00")) == "25% off"
     assert discount_label("fixed", Decimal("50.50")) == "BDT 50.5 off"
+
+
+# --- Which slots a voucher works at (Member 2) -------------------------------
+
+def test_voucher_covers_only_its_hosts_picked_slots():
+    from backend.app.members.member_2 import voucher_covers
+    assert voucher_covers(7, [], 7, 31)            # no slots picked: all of the host's slots
+    assert not voucher_covers(7, [], 8, 31)        # another host's slot
+    assert not voucher_covers(7, [], None, 31)     # a slot with no host
+    assert voucher_covers(7, [31, 32], 7, 32)
+    assert not voucher_covers(7, [31, 32], 7, 33)  # the host's slot, but not one they picked
+
+
+def test_voucher_problem_with_picked_slots():
+    v = voucher(slot_ids=[31])
+    assert voucher_problem(v, NOW, "Car", 7, 31) is None
+    assert "cannot be used at this parking slot" in voucher_problem(v, NOW, "Car", 7, 40)
+
+
+def test_voucher_places_for_drivers():
+    from backend.app.members.member_2 import voucher_places
+    slots = [
+        {"id": 31, "host_id": 7, "code": "D-101", "slot_type": "Car", "floor": "B2", "area_id": 1,
+         "area_name": "Dhanmondi", "road_no": "6", "building_name": "Shubastu"},
+        {"id": 32, "host_id": 7, "code": "D-102", "slot_type": "Bike", "floor": "G", "area_id": 1,
+         "area_name": "Dhanmondi", "road_no": None, "building_name": None},
+        {"id": 40, "host_id": 8, "code": "G-101", "slot_type": "Car", "floor": "1", "area_id": 2,
+         "area_name": "Gulshan", "road_no": None, "building_name": None},
+    ]
+    every = voucher_places(voucher(), slots)
+    assert [p["code"] for p in every] == ["D-101", "D-102"]          # never the other host's slot
+    assert every[0]["address"] == "Dhanmondi · Road 6 · Shubastu"
+    assert [p["code"] for p in voucher_places(voucher(slot_ids=[32]), slots)] == ["D-102"]
+    assert [p["code"] for p in voucher_places(voucher(vehicle_types="Car"), slots)] == ["D-101"]
+    assert voucher_places(voucher(host_id=9), slots) == []
+
+
+def test_every_vehicle_type_ticked_means_all_types():
+    from backend.app.members.member_2 import split_types
+    assert VoucherIn(**form(vehicle_types=["Car", "Bike", "Electric", "Handicap"])).types_text() == ""
+    assert split_types("Bike,Car,Electric,Handicap") == []
+    assert split_types("Bike,Car") == ["Bike", "Car"]
+    assert voucher_problem(voucher(vehicle_types="Bike,Car,Electric,Handicap"), NOW, "Car", 7) is None

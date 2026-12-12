@@ -16,3 +16,67 @@ td.small-cell { font-size: 12px; }
 /* Keep the table within the page: dates may wrap, the discount stays on one line. */
 #rows td.when { white-space: normal; min-width: 100px; }
 #rows td strong { white-space: nowrap; }
+
+/* Which slots a voucher covers */
+.scope-choice { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 0 4px; }
+.scope-choice label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.scope-choice input { accent-color: var(--green); }
+.slot-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px;
+  max-height: 260px; overflow-y: auto; padding: 8px; border: 1px solid var(--border); border-radius: 10px; }
+.slot-picks.is-invalid { border-color: #c0392b; }
+.slot-pick { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 8px; background: #fff; font-size: 13px; cursor: pointer; }
+.slot-pick:has(input:checked) { border-color: var(--green); background: #f2f8e4; }
+.slot-pick input { margin-top: 2px; width: 16px; height: 16px; accent-color: var(--green); }
+.slot-pick strong { font-family: var(--mono); }
+.slot-pick small { display: block; color: var(--muted); font-size: 11px; }
+.slot-pick em { color: #7a5420; font-style: normal; font-size: 11px; }
+/* Clean voucher table */
+#rows td { vertical-align: middle; }
+th { white-space: nowrap; }
+td.where { min-width: 170px; }
+#rows td.when { white-space: nowrap; min-width: 0; }
+td.used { white-space: nowrap; }
+td.row-actions-cell { white-space: nowrap; width: 1%; text-align: right; }
+.warn-text { color: #7a5420; font-weight: 600; font-size: 12px; }
+
+/* Dropdowns in the table ("All my slots (14)" and Actions): they open over the table,
+   so rows stay one line tall */
+.dd { position: relative; display: inline-block; }
+.dd summary {
+  list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; background: #fff;
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.dd summary::-webkit-details-marker { display: none; }
+.dd summary::after { content: ""; width: 6px; height: 6px; border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform .15s; }
+.dd[open] summary { border-color: var(--green); background: #f2f8e4; }
+.dd[open] summary::after { transform: rotate(-135deg) translateY(-1px); }
+.dd summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.act-dd summary { padding: 6px 12px; }
+.act-menu {
+  position: absolute; z-index: 21; top: calc(100% + 6px); right: 0; min-width: 150px; padding: 6px;
+  display: grid; background: #fff; border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(20, 35, 25, .16);
+}
+.act-menu button { text-align: left; padding: 8px 12px; border: 0; border-radius: 8px; background: none;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.act-menu button:hover, .act-menu button:focus-visible { background: #f2f4ec; outline: none; }
+.act-menu button.is-danger { color: #b3261e; }
+.act-menu button.is-danger:hover { background: #fdecea; }
+.where-dd ul {
+  position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: 290px; max-height: 280px; overflow-y: auto; margin: 0; padding: 6px; list-style: none;
+  background: #fff; border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 28px rgba(20, 35, 25, .16);
+}
+.where-dd li { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: 8px; font-size: 12px; }
+.where-dd li:hover { background: #f6f7f1; }
+.where-dd li small { display: block; color: var(--muted); font-size: 11px; }
+.where-slot { flex: none; padding: 2px 7px; border-radius: 6px; background: #1d2b22; color: #d8f06a; font: 700 11px var(--mono); }
+/* Let the slot dropdown show past the table's edge on wide screens (narrow ones keep sideways scrolling). */
+@media (min-width: 1100px) {
+  .table-wrap:has(#rows) { overflow: visible; }
+}
+
+/* The New / Edit voucher box is as wide as the My vouchers table. */
+#form.att-form { max-width: none; }

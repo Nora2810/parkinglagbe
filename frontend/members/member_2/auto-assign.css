@@ -155,3 +155,12 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .tag.tag-full { background: #c0392b; color: #fff; }
 .notice.is-full-notice { background: #fdf1ef; color: #8f2318; border: 1px solid #f0c4bd; }
 .spot.is-full:hover { border-color: #f0c4bd; }
+
+/* Vouchers usable at a slot (Member 2) */
+.tag.tag-discount, .alts li .tag.tag-discount { background: #fff1c2; color: #6b4b00; border: 1px dashed #d9a400; }
+.card-discounts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.card-discounts .tag { margin-left: 0; }
+.offer-line { margin: 6px 0 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.offer { padding: 4px 10px; border: 1px dashed #d9a400; border-radius: 999px; background: #fff7dc;
+  font: 700 12px var(--mono); color: #6b4b00; cursor: pointer; }
+.offer:hover { background: #ffeeb0; }

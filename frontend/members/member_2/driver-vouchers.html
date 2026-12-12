@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../driver.css">
   <link rel="stylesheet" href="driver-nav.css?v=1">
-  <link rel="stylesheet" href="driver-vouchers.css?v=1">
+  <link rel="stylesheet" href="driver-vouchers.css?v=5">
 </head>
 <body>
   <!-- Humaira (23201567) · Member 2: discount vouchers drivers can use right now. -->
@@ -21,8 +21,16 @@
       </div>
       <a class="btn btn-primary btn-lg" href="../member_1/prebook.html">Book with a voucher</a>
     </div>
-    <p class="lead">Discount vouchers you can use right now. Enter the code when you book or pay for a slot
-      in one of the listed parking areas. The discount comes off the parking fee.</p>
+    <div class="filters">
+      <label class="filter">
+        <span>Area</span>
+        <select id="area"><option value="">All areas</option></select>
+      </label>
+      <label class="filter">
+        <span>Vehicle</span>
+        <select id="vtype"><option value="">Any vehicle</option><option>Car</option><option>Bike</option><option>Electric</option><option>Handicap</option></select>
+      </label>
+    </div>
     <p class="message" id="message" role="alert"></p>
     <p class="updated" id="updated" aria-live="polite"></p>
     <div class="voucher-grid" id="vouchers" aria-label="Available vouchers"></div>
@@ -31,6 +39,6 @@
 
   <script src="../../core/api.js"></script>
   <script src="driver-nav.js?v=2"></script>
-  <script src="driver-vouchers.js?v=1"></script>
+  <script src="driver-vouchers.js?v=5"></script>
 </body>
 </html>

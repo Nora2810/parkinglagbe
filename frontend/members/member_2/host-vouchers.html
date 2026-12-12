@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="host-slots.css?v=3">
   <link rel="stylesheet" href="host-dashboard.css?v=2">
   <link rel="stylesheet" href="host-attendants.css?v=1">
-  <link rel="stylesheet" href="host-vouchers.css?v=2">
+  <link rel="stylesheet" href="host-vouchers.css?v=6">
 </head>
 <body>
   <div class="shell">
@@ -80,7 +80,7 @@
           <div class="field">
             <span class="lbl">VEHICLE TYPES</span>
             <div class="type-checks" id="vehicle_types"></div>
-            <p class="hint">Leave all unticked to allow every vehicle type.</p>
+            <p class="hint" id="types-hint">Leave all unticked to allow every vehicle type.</p>
             <p class="err" data-err="vehicle_types"></p>
           </div>
         </div>
@@ -96,11 +96,16 @@
             <p class="err" data-err="valid_until"></p>
           </div>
         </div>
-        <label class="check">
-          <input type="checkbox" id="is_active" checked>
-          <span>Active (drivers can use it during the validity period)</span>
-        </label>
-        <p class="note" id="form-note">Drivers enter this code when they pre-book one of your slots. The discount comes off the booking fee.</p>
+        <div class="field">
+          <span class="lbl">WHICH SLOTS</span>
+          <div class="scope-choice" role="radiogroup" aria-label="Which slots the voucher covers">
+            <label><input type="radio" name="scope" value="all" checked> All my slots</label>
+            <label><input type="radio" name="scope" value="some"> Only the slots I tick</label>
+          </div>
+          <div class="slot-picks" id="slot_ids" hidden></div>
+          <p class="hint" id="scope-hint">Drivers can use it at every slot you have, now and later.</p>
+          <p class="err" data-err="slot_ids"></p>
+        </div>
         <div class="form-actions">
           <span class="spacer"></span>
           <button class="btn" id="cancel" type="button">Cancel</button>
@@ -115,7 +120,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Code</th><th>Discount</th><th>Vehicle types</th><th>Valid from</th><th>Valid until</th><th>Status</th><th>Used</th><th>Actions</th></tr>
+              <tr><th>Code</th><th>Discount</th><th>Vehicle types</th><th>Where</th><th>Valid from</th><th>Valid until</th><th>Status</th><th>Used</th><th>Actions</th></tr>
             </thead>
             <tbody id="rows"></tbody>
           </table>
@@ -127,6 +132,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="../../core/api.js"></script>
-  <script src="host-vouchers.js?v=1"></script>
+  <script src="host-vouchers.js?v=6"></script>
 </body>
 </html>
