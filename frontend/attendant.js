@@ -21,9 +21,11 @@
     parked: "Parked Now",
     arrivals: "Expected Arrivals",
     recent: "Recently Left",
+    "gate-history": "Gate History",
   };
   let data = null;
   let toastTimer = null;
+  let logMounted = false;
 
   function currentView() {
     const view = location.hash.slice(1);
@@ -43,6 +45,24 @@
     $("page-title").textContent = VIEWS[view];
     document.title = `${VIEWS[view]} · Attendant Panel · ParkingLagbe?`;
     $("message").textContent = "";
+    if (view === "gate-history") mountGateLog();
+  }
+
+  // The vehicles logged at this attendant's gate (shared view with the host: core/gate-log.js).
+  function mountGateLog() {
+    if (!data) return; // load() mounts it as soon as the overview arrives
+    logMounted = true;
+    const root = $("gate-log");
+    if (!data.gate) {
+      root.innerHTML = `<p class="empty">You are not assigned to a gate yet, so there is no gate log.</p>`;
+      return;
+    }
+    GateLog.mount(root, ({ start, end }) => {
+      const params = new URLSearchParams();
+      if (start) params.set("start", start);
+      if (end) params.set("end", end);
+      return api(`/api/v1/attendant/gate-history${params.toString() ? `?${params}` : ""}`);
+    }, GateLog.presetRange("today"));
   }
 
   function toast(text, isError = false) {
@@ -85,9 +105,26 @@
   /* ------------------------------------------------------------ rendering */
 
   function render() {
-    const { attendant, slots, parked, arrivals, recent } = data;
+    const { attendant, slots, parked, arrivals, recent, gate } = data;
     $("signed-in-user").textContent = `Signed in as ${attendant.full_name}`;
-    $("eyebrow").textContent = `Attendant Panel · ${attendant.host_name}'s parking`;
+    $("eyebrow").textContent = `Attendant Panel · ${attendant.host_name}'s parking${gate ? ` · ${gate.name}` : ""}`;
+
+    // Which gate am I at, and what may it do?
+    const KIND_TEXT = { both: "entry and exit", entry: "entry only", exit: "exit only" };
+    const banner = $("gate-banner");
+    banner.hidden = false;
+    banner.classList.toggle("is-warn", !gate || !gate.is_active);
+    banner.textContent = !gate
+      ? "You are not assigned to a gate yet. Ask your host to choose your gate; until then you cannot log vehicles."
+      : !gate.is_active
+        ? `Your gate (${gate.name}) is turned off. Ask your host to turn it on.`
+        : `Your gate: ${gate.name} · ${gate.area} · ${KIND_TEXT[gate.kind] || gate.kind}`;
+    const canEnter = Boolean(gate && gate.can_enter);
+    const canExit = Boolean(gate && gate.can_exit);
+    const blocked = (what) => (!gate ? "Ask your host to assign you a gate first."
+      : !gate.is_active ? "Your gate is turned off."
+        : `${gate.name} is ${what === "entry" ? "an exit" : "an entry"}-only gate. Log ${what === "entry" ? "entries" : "exits"} at ${what === "entry" ? "an entry" : "an exit"} gate.`);
+    $("board-title").textContent = gate ? `Slots at ${gate.area}` : "Slots at your gate";
     const free = slots.filter((s) => s.state === "free").length;
     $("stat-parked").textContent = parked.length;
     $("stat-free").textContent = free;
@@ -106,7 +143,9 @@
         s.state === "booked" ? ` · booked for ${esc(s.booking.vehicle_plate)}` : ""}</option>`).join("")
       : `<option value="">No free slot right now</option>`;
     if (usable.some((s) => String(s.id) === chosen)) select.value = chosen;
-    $("entry-save").disabled = usable.length === 0;
+    $("entry-save").disabled = usable.length === 0 || !canEnter;
+    if (!canEnter) $("entry-error").textContent = blocked("entry");
+    else if ($("entry-error").textContent === blocked("entry")) $("entry-error").textContent = "";
 
     // Exit form: vehicles parked now.
     const exitSelect = $("exit-session");
@@ -115,7 +154,9 @@
       ? `<option value="">Choose a vehicle…</option>` + parked.map((p) => `<option value="${p.id}">${esc(p.vehicle_plate)} · slot ${esc(p.slot_code)} · since ${esc(time(p.entry_at))}</option>`).join("")
       : `<option value="">No vehicle is parked right now</option>`;
     if (parked.some((p) => String(p.id) === chosenExit)) exitSelect.value = chosenExit;
-    $("exit-save").disabled = parked.length === 0;
+    $("exit-save").disabled = parked.length === 0 || !canExit;
+    if (!canExit) $("exit-error").textContent = blocked("exit");
+    else if ($("exit-error").textContent === blocked("exit")) $("exit-error").textContent = "";
 
     $("parked-rows").innerHTML = parked.map((p) => {
       const late = p.booking_end && toDate(p.booking_end) < new Date();
@@ -158,7 +199,7 @@
         <small>${esc(s.area)} · Floor ${esc(s.floor)} · ${esc(s.type)}</small>
         <span class="state">${esc(STATE_LABEL[s.state])}${
           s.parked ? ` · ${esc(s.parked.vehicle_plate)}` : s.booking ? ` · ${esc(s.booking.vehicle_plate)}` : ""}</span>
-      </div>`).join("") : `<p class="empty">Your host has not added any slots yet.</p>`;
+      </div>`).join("") : `<p class="empty">${gate ? "There are no slots at your gate's area." : "No slots to show until your host assigns you a gate."}</p>`;
 
     $("recent-rows").innerHTML = recent.map((r) => `
       <tr>
@@ -176,6 +217,7 @@
     data = await api("/api/v1/attendant/overview");
     $("message").textContent = "";
     render();
+    if (currentView() === "gate-history" && !logMounted) mountGateLog();
   }
 
   /* ------------------------------------------------------------ actions */
@@ -194,7 +236,7 @@
       const { session } = await api("/api/v1/attendant/entry", {
         method: "POST", body: JSON.stringify({ slot_id: slotId, vehicle_plate: plate }),
       });
-      toast(`${session.vehicle_plate} entered slot ${session.slot_code}${session.walk_in ? " (walk-in)" : ` · booking #${session.booking_id}`}.`);
+      toast(`${session.vehicle_plate} entered slot ${session.slot_code} at ${session.gate}${session.walk_in ? " (walk-in)" : ` · booking #${session.booking_id}`}.`);
       $("entry-plate").value = "";
       $("entry-slot").value = "";
       await load();
@@ -212,7 +254,7 @@
     if (!p || !confirm(`Record that ${p.vehicle_plate} left slot ${p.slot_code}?`)) return false;
     try {
       const { session } = await api(`/api/v1/attendant/exit/${p.id}`, { method: "POST" });
-      toast(`${session.vehicle_plate} left ${session.slot_code} after ${duration(session.stay_minutes)}${
+      toast(`${session.vehicle_plate} left ${session.slot_code} at ${session.gate} after ${duration(session.stay_minutes)}${
         session.overstay_minutes ? ` (${duration(session.overstay_minutes)} past the booking)` : ""}.`);
       await load();
       return true;

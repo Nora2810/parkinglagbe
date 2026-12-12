@@ -8,9 +8,11 @@ Host (manages their own attendants)
 
 Attendant
     POST   /api/v1/auth/attendant-login     sign in with phone number + the password the host set
-    GET    /api/v1/attendant/overview       my host's slots, who is parked, expected arrivals
-    POST   /api/v1/attendant/entry          a vehicle entered a slot
-    POST   /api/v1/attendant/exit/{id}      a parked vehicle left
+    GET    /api/v1/attendant/overview       the slots of my gate's area, who is parked, expected arrivals
+    POST   /api/v1/attendant/entry          a vehicle entered a slot (logged at my gate)
+    POST   /api/v1/attendant/exit/{id}      a parked vehicle left (logged at my gate)
+    GET    /api/v1/attendant/gate-history   the vehicles logged at my gate, with fee and overstay
+                                            (?start=&end= Dhaka days); the host's view is in gates.py
 
 Rules
     * A host can create as many attendants as they need. Each attendant works
@@ -20,6 +22,11 @@ Rules
     * An attendant signs in with their phone number (unique among attendants)
       and the password the host set. Turning an account off or setting a new
       password signs the attendant out everywhere.
+    * Gates (Module 3 F1): the host adds gates to a parking area and gives each
+      attendant one gate. Every entry and exit is logged at the attendant's
+      gate, in that gate's area, and only if the gate allows it (an entry-only
+      gate cannot log exits and the other way round). An attendant without a
+      gate cannot log vehicles.
     * Entry: the slot must be active and empty, and the vehicle must not be
       parked anywhere else. If the slot is booked now (or within 15 minutes),
       only the booked vehicle may enter, and only if its booking is paid.
@@ -33,13 +40,15 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.database import get_db, utcnow
 from backend.app.members.common_auth import (
     _new_session, clean_nid_no, public_user, require_roles,
 )
+from backend.app.members.gate_rules import dhaka_range, gate_label, kind_allows
+from backend.app.members.gates import check_gate_owned, gate_history, list_host_gates
 from backend.app.members.member_1 import BOOKING_PLATE_KEY, as_utc, clean_plate, plate_key
 from backend.app.members.member_2 import CurrentHost
 from backend.app.security import hash_password, verify_password
@@ -78,6 +87,13 @@ def ensure_attendant_schema() -> None:
             cursor.execute("ALTER TABLE parking_sessions ADD COLUMN entry_by INT NULL")
         if "exit_by" not in existing:
             cursor.execute("ALTER TABLE parking_sessions ADD COLUMN exit_by INT NULL")
+        # The gate each attendant works at (gates.py creates the gates table first).
+        cursor.execute("""SELECT column_name FROM information_schema.columns
+                          WHERE table_schema = DATABASE() AND table_name = 'attendants'""")
+        have = {str(row[0]).lower() for row in cursor.fetchall()}
+        if "gate_id" not in have:
+            cursor.execute("ALTER TABLE attendants ADD COLUMN gate_id INT NULL")
+            cursor.execute("CREATE INDEX ix_attendants_gate ON attendants (gate_id)")
         db.commit()
     finally:
         cursor.close()
@@ -146,6 +162,7 @@ class AttendantDetails(BaseModel):
     nid_no: str | None = Field(default=None, max_length=40)
     address: str | None = Field(default=None, max_length=200)
     shift: Literal["Morning", "Evening", "Night", "Full day"] | None = None
+    gate_id: int | None = Field(default=None, gt=0)  # one of the host's gates
 
     @field_validator("full_name")
     @classmethod
@@ -189,11 +206,14 @@ class AttendantUpdate(AttendantDetails):
 
 ATTENDANT_SELECT = """
     SELECT u.id, u.full_name, u.phone, u.is_active, a.nid_no, a.address, a.shift, a.created_at,
+           a.gate_id, g.name AS gate_name, g.kind AS gate_kind, ga.name AS gate_area,
            (SELECT COUNT(*) FROM parking_sessions p WHERE p.entry_by = u.id AND p.entry_at >= %s) AS entries_today,
            (SELECT COUNT(*) FROM parking_sessions p WHERE p.exit_by = u.id AND p.exit_at >= %s) AS exits_today,
            (SELECT MAX(GREATEST(p.entry_at, COALESCE(p.exit_at, p.entry_at))) FROM parking_sessions p
              WHERE p.entry_by = u.id OR p.exit_by = u.id) AS last_activity
     FROM attendants a JOIN users u ON u.id = a.user_id
+    LEFT JOIN gates g ON g.id = a.gate_id
+    LEFT JOIN parking_areas ga ON ga.id = g.area_id
 """
 
 
@@ -201,6 +221,8 @@ def _attendant_out(row: dict) -> dict:
     return {"id": row["id"], "full_name": row["full_name"], "phone": row["phone"],
             "is_active": bool(row["is_active"]), "nid_no": row["nid_no"],
             "address": row["address"], "shift": row["shift"],
+            "gate_id": row["gate_id"], "gate_name": row["gate_name"],
+            "gate_kind": row["gate_kind"], "gate_area": row["gate_area"],
             "created_at": as_utc(row["created_at"]),
             "entries_today": int(row["entries_today"] or 0),
             "exits_today": int(row["exits_today"] or 0),
@@ -232,19 +254,26 @@ def _phone_taken(cursor, phone_key: str, except_id: int | None = None) -> bool:
 PHONE_TAKEN = "Another attendant already signs in with this phone number."
 
 
-def _activity(cursor, host_id: int, limit: int = 30) -> list[dict]:
-    cursor.execute("""
+def _activity(cursor, host_id: int, limit: int = 30, area_id: int | None = None) -> list[dict]:
+    sql = """
         SELECT p.id, p.vehicle_plate, p.entry_at, p.exit_at, p.booking_id,
                s.code AS slot_code, ar.name AS area,
                ue.full_name AS entry_by_name, ux.full_name AS exit_by_name,
-               p.entry_by, p.exit_by
+               p.entry_by, p.exit_by, eg.name AS entry_gate_name, xg.name AS exit_gate_name
         FROM parking_sessions p
         JOIN slots s ON s.id = p.slot_id JOIN parking_areas ar ON ar.id = s.area_id
         LEFT JOIN users ue ON ue.id = p.entry_by
         LEFT JOIN users ux ON ux.id = p.exit_by
-        WHERE s.host_id = %s
+        LEFT JOIN gates eg ON eg.id = p.entry_gate_id
+        LEFT JOIN gates xg ON xg.id = p.exit_gate_id
+        WHERE s.host_id = %s"""
+    params: list = [host_id]
+    if area_id is not None:  # an attendant only sees the area of their gate
+        sql += " AND s.area_id = %s"
+        params.append(area_id)
+    cursor.execute(sql + """
         ORDER BY GREATEST(p.entry_at, COALESCE(p.exit_at, p.entry_at)) DESC, p.id DESC
-        LIMIT %s""", (host_id, limit))
+        LIMIT %s""", tuple(params + [limit]))
     out = []
     for row in cursor.fetchall():
         def who(name, user_id):
@@ -254,7 +283,8 @@ def _activity(cursor, host_id: int, limit: int = 30) -> list[dict]:
                     "booking_id": row["booking_id"],
                     "entry_at": as_utc(row["entry_at"]), "exit_at": as_utc(row["exit_at"]),
                     "entry_by": who(row["entry_by_name"], row["entry_by"]),
-                    "exit_by": who(row["exit_by_name"], row["exit_by"])})
+                    "exit_by": who(row["exit_by_name"], row["exit_by"]),
+                    "entry_gate": row["entry_gate_name"], "exit_gate": row["exit_gate_name"]})
     return out
 
 
@@ -271,7 +301,8 @@ def list_attendants(host: CurrentHost) -> dict:
                           WHERE s.host_id = %s AND p.exit_at IS NULL""", (host["id"],))
         parked_now = int(cursor.fetchone()["n"])
         return {"attendants": attendants, "activity": _activity(cursor, host["id"]),
-                "parked_now": parked_now, "shifts": list(SHIFTS)}
+                "parked_now": parked_now, "shifts": list(SHIFTS),
+                "gates": list_host_gates(cursor, host["id"])}
     finally:
         cursor.close()
         db.close()
@@ -284,6 +315,8 @@ def create_attendant(payload: AttendantCreate, host: CurrentHost) -> dict:
     try:
         if _phone_taken(cursor, payload.phone):
             raise HTTPException(status_code=409, detail=PHONE_TAKEN)
+        if payload.gate_id is not None:
+            check_gate_owned(cursor, payload.gate_id, host["id"])
         now = utcnow()
         # users.email is required and unique; attendants sign in by phone, so
         # they get a private placeholder address nobody uses.
@@ -293,10 +326,10 @@ def create_attendant(payload: AttendantCreate, host: CurrentHost) -> dict:
                        (payload.full_name, email, payload.phone, hash_password(payload.password), now))
         user_id = cursor.lastrowid
         cursor.execute("""INSERT INTO attendants (user_id, host_id, phone_key, nid_no, address, shift,
-                                                  created_at, updated_at)
-                          VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                                                  gate_id, created_at, updated_at)
+                          VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                        (user_id, host["id"], payload.phone, payload.nid_no, payload.address,
-                        payload.shift, now, now))
+                        payload.shift, payload.gate_id, now, now))
         db.commit()
         return {"attendant": _attendant_out(_load_attendant(cursor, user_id, host["id"]))}
     except Exception as exc:
@@ -317,6 +350,8 @@ def update_attendant(attendant_id: int, payload: AttendantUpdate, host: CurrentH
         _load_attendant(cursor, attendant_id, host["id"])
         if _phone_taken(cursor, payload.phone, attendant_id):
             raise HTTPException(status_code=409, detail=PHONE_TAKEN)
+        if payload.gate_id is not None:
+            check_gate_owned(cursor, payload.gate_id, host["id"])
         now = utcnow()
         cursor.execute("UPDATE users SET full_name = %s, phone = %s, is_active = %s WHERE id = %s",
                        (payload.full_name, payload.phone, payload.is_active, attendant_id))
@@ -324,8 +359,9 @@ def update_attendant(attendant_id: int, payload: AttendantUpdate, host: CurrentH
             cursor.execute("UPDATE users SET password_hash = %s WHERE id = %s",
                            (hash_password(payload.new_password), attendant_id))
         cursor.execute("""UPDATE attendants SET phone_key = %s, nid_no = %s, address = %s, shift = %s,
-                                                updated_at = %s WHERE user_id = %s""",
-                       (payload.phone, payload.nid_no, payload.address, payload.shift, now, attendant_id))
+                                                gate_id = %s, updated_at = %s WHERE user_id = %s""",
+                       (payload.phone, payload.nid_no, payload.address, payload.shift, payload.gate_id,
+                        now, attendant_id))
         if payload.new_password or not payload.is_active:
             cursor.execute("DELETE FROM auth_sessions WHERE user_id = %s", (attendant_id,))
         db.commit()
@@ -408,8 +444,12 @@ def current_attendant(user: Annotated[dict, Depends(require_roles("attendant"))]
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute("""SELECT a.host_id, a.shift, h.full_name AS host_name, h.is_active AS host_active
+        cursor.execute("""SELECT a.host_id, a.shift, h.full_name AS host_name, h.is_active AS host_active,
+                                 g.id AS gate_id, g.name AS gate_name, g.kind AS gate_kind,
+                                 g.is_active AS gate_active, g.area_id AS gate_area_id, ga.name AS gate_area
                           FROM attendants a JOIN users h ON h.id = a.host_id
+                          LEFT JOIN gates g ON g.id = a.gate_id AND g.host_id = a.host_id
+                          LEFT JOIN parking_areas ga ON ga.id = g.area_id
                           WHERE a.user_id = %s""", (user["id"],))
         row = cursor.fetchone()
     finally:
@@ -417,10 +457,40 @@ def current_attendant(user: Annotated[dict, Depends(require_roles("attendant"))]
         db.close()
     if row is None or not row["host_active"]:
         raise HTTPException(status_code=403, detail="Your attendant account is not linked to an active host.")
-    return {**user, "host_id": row["host_id"], "host_name": row["host_name"], "shift": row["shift"]}
+    return {**user, "host_id": row["host_id"], "host_name": row["host_name"], "shift": row["shift"],
+            "gate_id": row["gate_id"], "gate_name": row["gate_name"], "gate_kind": row["gate_kind"],
+            "gate_active": bool(row["gate_active"]) if row["gate_id"] else False,
+            "gate_area_id": row["gate_area_id"], "gate_area": row["gate_area"]}
 
 
 CurrentAttendant = Annotated[dict, Depends(current_attendant)]
+
+PLURAL = {"entry": "entries", "exit": "exits"}
+
+
+def _require_gate(att: dict, action: str) -> None:
+    """The attendant must work at an active gate that allows this action ("entry" or "exit")."""
+    if att.get("gate_id") is None:
+        raise HTTPException(status_code=409, detail=(
+            "You are not assigned to a gate yet. Ask your host to choose your gate."))
+    if not att.get("gate_active"):
+        raise HTTPException(status_code=409, detail=(
+            f"Your gate ({att['gate_name']}) is turned off. Ask your host to turn it on."))
+    if not kind_allows(att["gate_kind"], action):
+        other = "exit" if action == "entry" else "entry"
+        raise HTTPException(status_code=409, detail=(
+            f"{att['gate_name']} is an {other}-only gate. Log {PLURAL[action]} at an {action} gate."))
+
+
+def _attendant_info(att: dict) -> dict:
+    gate = None
+    if att.get("gate_id") is not None:
+        gate = {"id": att["gate_id"], "name": att["gate_name"], "kind": att["gate_kind"],
+                "area": att["gate_area"], "is_active": att["gate_active"],
+                "can_enter": att["gate_active"] and kind_allows(att["gate_kind"], "entry"),
+                "can_exit": att["gate_active"] and kind_allows(att["gate_kind"], "exit")}
+    return {"full_name": att["full_name"], "phone": att["phone"], "shift": att["shift"],
+            "host_name": att["host_name"], "gate": gate}
 
 
 class EntryIn(BaseModel):
@@ -447,24 +517,28 @@ def overview(att: CurrentAttendant) -> dict:
     try:
         now = utcnow()
         host_id = att["host_id"]
+        info = _attendant_info(att)
+        area_id = att.get("gate_area_id")
+        if area_id is None:  # no gate yet: nothing to show until the host assigns one
+            return {"attendant": info, "gate": None, "slots": [], "parked": [], "arrivals": [], "recent": []}
         cursor.execute("""
             SELECT p.id, p.slot_id, s.code AS slot_code, p.vehicle_plate, p.booking_id, p.entry_at,
                    u.full_name AS entry_by_name, b.end_at AS booking_end
             FROM parking_sessions p JOIN slots s ON s.id = p.slot_id
             LEFT JOIN users u ON u.id = p.entry_by
             LEFT JOIN bookings b ON b.id = p.booking_id
-            WHERE s.host_id = %s AND p.exit_at IS NULL
-            ORDER BY p.entry_at""", (host_id,))
+            WHERE s.host_id = %s AND s.area_id = %s AND p.exit_at IS NULL
+            ORDER BY p.entry_at""", (host_id, area_id))
         parked = [_parked_out(row) for row in cursor.fetchall()]
         parked_by_slot = {p["slot_id"]: p for p in parked}
 
         cursor.execute("""
             SELECT b.id, b.slot_id, s.code AS slot_code, b.vehicle_plate, b.start_at, b.end_at, b.status
             FROM bookings b JOIN slots s ON s.id = b.slot_id
-            WHERE s.host_id = %s AND b.status IN ('pending', 'confirmed')
+            WHERE s.host_id = %s AND s.area_id = %s AND b.status IN ('pending', 'confirmed')
               AND b.end_at > %s AND b.start_at < %s
               AND NOT EXISTS (SELECT 1 FROM parking_sessions p WHERE p.booking_id = b.id)
-            ORDER BY b.start_at LIMIT 50""", (host_id, now, now + timedelta(hours=12)))
+            ORDER BY b.start_at LIMIT 50""", (host_id, area_id, now, now + timedelta(hours=12)))
         arrivals = [{"id": r["id"], "slot_id": r["slot_id"], "slot_code": r["slot_code"],
                      "vehicle_plate": r["vehicle_plate"], "status": r["status"],
                      "start_at": as_utc(r["start_at"]), "end_at": as_utc(r["end_at"])}
@@ -477,7 +551,7 @@ def overview(att: CurrentAttendant) -> dict:
         cursor.execute("""
             SELECT s.id, s.code, ar.name AS area, s.floor, s.slot_type, s.status
             FROM slots s JOIN parking_areas ar ON ar.id = s.area_id
-            WHERE s.host_id = %s ORDER BY ar.name, s.code""", (host_id,))
+            WHERE s.host_id = %s AND s.area_id = %s ORDER BY ar.name, s.code""", (host_id, area_id))
         slots = []
         for s in cursor.fetchall():
             if s["status"] != "active":
@@ -492,10 +566,9 @@ def overview(att: CurrentAttendant) -> dict:
                           "type": s["slot_type"], "state": state,
                           "parked": parked_by_slot.get(s["id"]), "booking": booked_now.get(s["id"])})
 
-        return {"attendant": {"full_name": att["full_name"], "phone": att["phone"],
-                              "shift": att["shift"], "host_name": att["host_name"]},
+        return {"attendant": info, "gate": info["gate"],
                 "slots": slots, "parked": parked, "arrivals": arrivals,
-                "recent": [r for r in _activity(cursor, host_id, 15) if r["exit_at"]]}
+                "recent": [r for r in _activity(cursor, host_id, 15, area_id) if r["exit_at"]]}
     finally:
         cursor.close()
         db.close()
@@ -506,11 +579,15 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT id, code, status FROM slots WHERE id = %s AND host_id = %s FOR UPDATE",
+        _require_gate(att, "entry")
+        cursor.execute("SELECT id, code, status, area_id FROM slots WHERE id = %s AND host_id = %s FOR UPDATE",
                        (payload.slot_id, att["host_id"]))
         slot = cursor.fetchone()
         if slot is None:
             raise HTTPException(status_code=404, detail="Slot not found among your host's slots.")
+        if slot["area_id"] != att["gate_area_id"]:
+            raise HTTPException(status_code=409, detail=(
+                f"Slot {slot['code']} is not in {att['gate_area']}, where your gate is."))
         if slot["status"] != "active":
             raise HTTPException(status_code=409, detail=f"Slot {slot['code']} is in maintenance.")
         cursor.execute("SELECT vehicle_plate FROM parking_sessions WHERE slot_id = %s AND exit_at IS NULL",
@@ -548,16 +625,17 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
                 "Use another slot."))
 
         cursor.execute("""INSERT INTO parking_sessions (booking_id, slot_id, vehicle_plate, entry_at,
-                                                        status, entry_by)
-                          VALUES (%s, %s, %s, %s, 'active', %s)""",
+                                                        status, entry_by, entry_gate_id, gate)
+                          VALUES (%s, %s, %s, %s, 'active', %s, %s, %s)""",
                        (booking["id"] if booking else None, slot["id"], payload.vehicle_plate,
-                        now, att["id"]))
+                        now, att["id"], att["gate_id"], gate_label(att["gate_name"], None)))
         session_id = cursor.lastrowid
         db.commit()
         return {"session": {"id": session_id, "slot_id": slot["id"], "slot_code": slot["code"],
                             "vehicle_plate": payload.vehicle_plate,
                             "booking_id": booking["id"] if booking else None,
                             "walk_in": booking is None, "entry_at": as_utc(now),
+                            "gate": att["gate_name"],
                             "booking_end": as_utc(booking["end_at"]) if booking else None}}
     except Exception:
         db.rollback()
@@ -572,29 +650,64 @@ def record_exit(session_id: int, att: CurrentAttendant) -> dict:
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute("""SELECT p.id, p.vehicle_plate, p.entry_at, p.exit_at, s.code AS slot_code,
-                                 b.end_at AS booking_end
+        _require_gate(att, "exit")
+        cursor.execute("""SELECT p.id, p.vehicle_plate, p.entry_at, p.exit_at, p.gate, s.code AS slot_code,
+                                 s.area_id, b.end_at AS booking_end, eg.name AS entry_gate_name
                           FROM parking_sessions p JOIN slots s ON s.id = p.slot_id
                           LEFT JOIN bookings b ON b.id = p.booking_id
+                          LEFT JOIN gates eg ON eg.id = p.entry_gate_id
                           WHERE p.id = %s AND s.host_id = %s FOR UPDATE""",
                        (session_id, att["host_id"]))
         row = cursor.fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Parked vehicle not found.")
+        if row["area_id"] != att["gate_area_id"]:
+            raise HTTPException(status_code=409, detail=(
+                f"{row['vehicle_plate']} is parked outside {att['gate_area']}, where your gate is."))
         if row["exit_at"] is not None:
             raise HTTPException(status_code=409, detail=f"{row['vehicle_plate']} has already left.")
         now = utcnow()
-        cursor.execute("""UPDATE parking_sessions SET exit_at = %s, status = 'completed', exit_by = %s
-                          WHERE id = %s AND exit_at IS NULL""", (now, att["id"], session_id))
+        # parking_sessions.gate shows the entry gate, or "entry -> exit" when they differ.
+        label = gate_label(row["entry_gate_name"] or row["gate"], att["gate_name"])
+        cursor.execute("""UPDATE parking_sessions SET exit_at = %s, status = 'completed', exit_by = %s,
+                                                      exit_gate_id = %s, gate = %s
+                          WHERE id = %s AND exit_at IS NULL""",
+                       (now, att["id"], att["gate_id"], label, session_id))
         db.commit()
         return {"session": {"id": row["id"], "vehicle_plate": row["vehicle_plate"],
                             "slot_code": row["slot_code"], "entry_at": as_utc(row["entry_at"]),
-                            "exit_at": as_utc(now),
+                            "exit_at": as_utc(now), "gate": att["gate_name"],
                             "stay_minutes": stay_minutes(row["entry_at"], now),
                             "overstay_minutes": overstay_minutes(now, row["booking_end"])}}
     except Exception:
         db.rollback()
         raise
+    finally:
+        cursor.close()
+        db.close()
+
+
+
+@attendant_router.get("/gate-history")
+def my_gate_history(
+    att: CurrentAttendant,
+    start: str | None = Query(None, max_length=10, description="First day, YYYY-MM-DD (Dhaka time)"),
+    end: str | None = Query(None, max_length=10, description="Last day, YYYY-MM-DD (Dhaka time)"),
+) -> dict:
+    """The vehicles logged at this attendant's own gate, with fee and overstay."""
+    if att.get("gate_id") is None:
+        raise HTTPException(status_code=409, detail=(
+            "You are not assigned to a gate yet. Ask your host to choose your gate."))
+    try:
+        start_utc, end_utc = dhaka_range(start, end)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        gate = {"id": att["gate_id"], "name": att["gate_name"], "kind": att["gate_kind"],
+                "area": att["gate_area"], "is_active": att["gate_active"]}
+        return gate_history(db, cursor, gate, att["host_id"], start_utc, end_utc)
     finally:
         cursor.close()
         db.close()

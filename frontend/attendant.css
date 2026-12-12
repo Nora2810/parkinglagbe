@@ -42,3 +42,8 @@ select.input { appearance: auto; }
 @media (max-width: 900px) {
   .entry-row, .exit-row { grid-template-columns: 1fr; }
 }
+
+/* Which gate this attendant works at (Module 3 F1). */
+.gate-banner { margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; background: var(--lime);
+  font-size: 13px; font-weight: 700; }
+.gate-banner.is-warn { background: #f6d8a8; }

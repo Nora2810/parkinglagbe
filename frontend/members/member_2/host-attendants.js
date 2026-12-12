@@ -13,8 +13,9 @@
   const toDate = (iso) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
   const when = (iso) => (iso ? toDate(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "");
   const form = $("form");
-  const FIELDS = ["full_name", "phone", "password", "shift", "nid_no", "address"];
+  const FIELDS = ["full_name", "phone", "password", "shift", "nid_no", "address", "gate_id"];
   let attendants = [];
+  let gates = []; // the host's gates, for the "where this attendant works" choice
   let editing = null; // attendant being edited, or null when adding
   let toastTimer = null;
 
@@ -63,8 +64,21 @@
 
   /* ------------------------------------------------------------ rendering */
 
+  const KIND_NOTE = { both: "entry & exit", entry: "entry only", exit: "exit only" };
+
+  // "Main Gate · Dhanmondi · entry & exit" (grouped by area in the dropdown).
+  function gateOptions(selected) {
+    if (!gates.length) return `<option value="">No gate yet</option>`;
+    const byArea = {};
+    gates.forEach((g) => (byArea[g.area] = byArea[g.area] || []).push(g));
+    return `<option value="">No gate yet (cannot log vehicles)</option>` + Object.entries(byArea).map(([area, list]) =>
+      `<optgroup label="${esc(area)}">${list.map((g) =>
+        `<option value="${g.id}" ${Number(selected) === g.id ? "selected" : ""}>${esc(g.name)} · ${esc(KIND_NOTE[g.kind] || g.kind)}${g.is_active ? "" : " (off)"}</option>`).join("")}</optgroup>`).join("");
+  }
+
   function render(data) {
     attendants = data.attendants;
+    gates = data.gates || [];
     const on = attendants.filter((a) => a.is_active).length;
     $("stat-total").textContent = attendants.length;
     $("stat-total-note").textContent = attendants.length ? `${on} on · ${attendants.length - on} off` : "";
@@ -77,6 +91,9 @@
         <td class="name"><strong>${esc(a.full_name)}</strong><span class="small">Added ${esc(when(a.created_at))}</span></td>
         <td class="phone">${esc(a.phone)}</td>
         <td>${esc(a.shift || "—")}</td>
+        <td>${a.gate_name
+          ? `<strong>${esc(a.gate_name)}</strong><span class="small">${esc(a.gate_area)} · ${esc(KIND_NOTE[a.gate_kind] || a.gate_kind)}</span>`
+          : `<span class="tag s-off">No gate</span>`}</td>
         <td class="code">${esc(a.nid_no || "—")}</td>
         <td>${esc(a.address || "—")}</td>
         <td><span class="tag ${a.is_active ? "s-on" : "s-off"}">${a.is_active ? "On" : "Off"}</span></td>
@@ -96,6 +113,7 @@
         <td class="code">${esc(s.slot_code)}</td>
         <td>${esc(s.area)}</td>
         <td>${s.booking_id ? `<span class="code">#${esc(s.booking_id)}</span>` : `<span class="tag s-walkin">Walk-in</span>`}</td>
+        <td>${esc(s.entry_gate ? (s.exit_gate && s.exit_gate !== s.entry_gate ? `${s.entry_gate} → ${s.exit_gate}` : s.entry_gate) : (s.exit_gate || "—"))}</td>
         <td class="when">${esc(when(s.entry_at))}</td>
         <td>${esc(s.entry_by || "—")}</td>
         <td class="when">${s.exit_at ? esc(when(s.exit_at)) : `<span class="tag s-parked">Still parked</span>`}</td>
@@ -137,6 +155,10 @@
     $("save").textContent = attendant ? "Save changes" : "Create account";
     $("password-label").textContent = attendant ? "NEW PASSWORD (LEAVE EMPTY TO KEEP)" : "PASSWORD";
     $("active-row").hidden = !attendant;
+    $("gate_id").innerHTML = gateOptions(attendant ? attendant.gate_id : "");
+    $("gate-note").textContent = gates.length
+      ? "The attendant logs entries and exits at this gate, for the slots of its area only."
+      : "You have no gates yet. Open a slot in Parking Slots and use “Check gate history” to add the first gate.";
     $("form-note").textContent = attendant
       ? "Setting a new password or turning the account off signs the attendant out right away."
       : "The attendant signs in with this phone number and password. Give them the password yourself; they cannot change their own details.";
@@ -163,6 +185,7 @@
     const body = {
       full_name: v("full_name"), phone: v("phone"), shift: v("shift") || null,
       nid_no: v("nid_no").replace(/[\s-]/g, "") || null, address: v("address") || null,
+      gate_id: v("gate_id") ? Number(v("gate_id")) : null,
     };
     const password = $("password").value;
     if (editing) {

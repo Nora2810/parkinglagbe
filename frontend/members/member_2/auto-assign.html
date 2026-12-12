@@ -7,23 +7,23 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../vendor/leaflet-1.9.4/leaflet.css">
-  <link rel="stylesheet" href="auto-assign.css?v=8">
-  <link rel="stylesheet" href="driver-nav.css?v=1">
+  <link rel="stylesheet" href="../../driver.css">
+  <link rel="stylesheet" href="auto-assign.css?v=5">
+  <link rel="stylesheet" href="../../core/ui.css?v=1">
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="../../index.html">
-      <span class="brand-mark" aria-hidden="true">P</span>
-      <span class="brand-name">ParkingLagbe?</span>
-    </a>
-    <div class="account">
-      <span id="signed-in-user">Checking account…</span>
-      <button class="btn btn-ghost" id="logout-button" type="button">Log out</button>
-    </div>
-  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="../../driver.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <nav class="nav" data-nav="driver" data-active="members/member_2/auto-assign.html" aria-label="Driver navigation"></nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
 
-  <main class="page">
+    <main class="main">
     <section class="hero">
       <p class="eyebrow">AUTO-ASSIGN</p>
       <h1>Tell us where.<br><span>We find the nearest slot.</span></h1>
@@ -63,12 +63,9 @@
         </div>
 
         <div class="location">
-          <button class="btn" id="use-location" type="button">📍 Use my current location</button>
-          <span class="muted" id="location-note" aria-live="polite">Or type a place. Your position is named with OpenStreetMap.</span>
-        </div>
-        <div class="loc-map-box">
-          <div class="loc-map" id="loc-map" role="region" aria-label="Map of your location and free slots"></div>
-          <p class="map-tip" id="map-tip">Click the map to set where you are, or drag the blue dot to correct your GPS position.</p>
+          <button class="btn" id="use-location" type="button" disabled
+            title="Map-based current location is not active yet">📍 Use my current location <em>(coming soon)</em></button>
+          <span class="muted">Map location is turned off for now. We match by the place you type.</span>
         </div>
 
         <p class="form-message" id="form-message" role="alert"></p>
@@ -84,10 +81,10 @@
       </section>
     </div>
   </main>
+  </div>
 
   <script src="../../core/api.js"></script>
-  <script src="driver-nav.js?v=2"></script>
-  <script src="../../vendor/leaflet-1.9.4/leaflet.js"></script>
-  <script src="auto-assign.js?v=12"></script>
+  <script src="../../core/nav.js"></script>
+  <script src="auto-assign.js?v=5"></script>
 </body>
 </html>
