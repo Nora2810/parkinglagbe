@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Invoices | ParkingLagbe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
+  <link rel="stylesheet" href="member_1.css?v=4">
+  <link rel="stylesheet" href="../../core/ui.css?v=1">
+</head>
+<body>
+  <!-- Nora (23201263) · Invoice & PDF Receipt Generation (driver). -->
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="../../driver.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <nav class="nav" data-nav="driver" data-active="members/member_1/invoices.html" aria-label="Driver navigation"></nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+      <section class="hero">
+        <p class="eyebrow">INVOICES &amp; RECEIPTS</p>
+        <h1>Your receipts.<br><span>One for every payment.</span></h1>
+        <a class="crosslink" href="../member_4/payments.html">Payment history →</a>
+      </section>
+
+      <div class="inv-stats">
+        <div class="stat"><p>Invoices</p><strong id="stat-count">–</strong></div>
+        <div class="stat"><p>Total paid</p><strong id="stat-total">–</strong></div>
+        <div class="stat"><p>Email receipts</p><strong id="stat-email">–</strong></div>
+      </div>
+
+      <p class="form-message" id="page-message" role="alert"></p>
+
+      <div class="inv-layout">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>All invoices</h2>
+            <input class="inv-search" id="search" type="search" placeholder="Invoice no., plate or slot"
+                   aria-label="Search invoices" maxlength="60">
+          </div>
+          <div class="table-wrap">
+            <table class="inv-table">
+              <thead>
+                <tr><th>Invoice</th><th>Paid on</th><th>For</th><th>Vehicle</th><th>Slot</th>
+                    <th class="num">Total</th><th>Method</th></tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="empty" hidden>No invoices yet. An invoice appears here as soon as a payment is completed.</p>
+        </section>
+
+        <aside class="panel receipt" id="receipt" aria-live="polite">
+          <p class="muted receipt-placeholder" id="placeholder">Choose an invoice to see the receipt.</p>
+          <div id="receipt-body" hidden></div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <script src="../../core/api.js"></script>
+  <script src="../../core/nav.js?v=2"></script>
+  <script src="shared.js"></script>
+  <script src="invoices.js?v=1"></script>
+</body>
+</html>
