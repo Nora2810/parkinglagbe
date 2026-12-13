@@ -1289,6 +1289,8 @@ def build_receipt_email(inv: dict, pdf: bytes, sender: str) -> EmailMessage:
 
 def gmail_send(cfg: dict, message: EmailMessage) -> str:
     """Send through the Gmail API. Returns Gmail's message id."""
+    if cfg.get("MODE") == "smtp":
+            return _smtp_send(cfg, message)
     raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
     token = gmail_access_token(cfg)
     response = httpx.post(GMAIL_SEND_URL, timeout=30, json={"raw": raw},
@@ -1302,9 +1304,7 @@ def gmail_send(cfg: dict, message: EmailMessage) -> str:
         raise RuntimeError(f"Gmail did not accept the message (HTTP {response.status_code}).")
     return response.json().get("id", "")
 
-    if cfg.get("MODE") == "smtp":
-        return _smtp_send(cfg, message)
-
+    
 
 def _email_one(cursor, invoice_id: int, cfg: dict) -> tuple[bool, str | None]:
     """Send one receipt and record the result. The row must already be claimed."""
