@@ -195,6 +195,7 @@
         ["Parking History", "members/member_4/vehicle-history.html"],
         ["Vouchers", "members/member_2/driver-vouchers.html"], // Member 2 (Humaira)'s part
         ["Fines", "members/member_4/fines.html"], ["Payments", "members/member_4/payments.html"],
+        ["Invoices", "members/member_1/invoices.html"], // Member 1 (Nora)'s part
         ["Reviews", "members/member_4/reviews.html"], ["Support", "members/member_4/support.html"]],
     },
     attendant: {

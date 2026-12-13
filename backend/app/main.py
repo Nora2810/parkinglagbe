@@ -32,6 +32,9 @@ from backend.app.members.member_4 import (ensure_member_4_schema, fine_sync_loop
 from backend.app.members.member_4_payments import (ensure_payments_schema,
                                                    payments_router as member_4_payments_router)
 from backend.app.members.profile import ensure_profile_schema, router as profile_router
+# Member 1 (Nora)'s part: invoices and PDF receipts
+from backend.app.members.member_1 import (ensure_invoice_schema, invoice_loop,
+                                          invoices_router as member_1_invoices_router)
 # Member 2 (Humaira)'s part: discount vouchers
 from backend.app.members.member_2 import analytics_router as member_2_analytics_router  # Member 2 (Humaira)'s part
 from backend.app.members.member_2 import (ensure_voucher_schema, voucher_driver_router,
@@ -54,12 +57,15 @@ async def lifespan(_: FastAPI):
     ensure_member_4_schema()  # Member 4: fines, reviews, support tickets
     ensure_payments_schema()  # Member 4: payments (SSLCommerz / cash)
     ensure_voucher_schema()  # Member 2 (Humaira)'s part: discount vouchers and the discount each booking got
+    ensure_invoice_schema()  # Member 1 (Nora)'s part: an invoice for every completed payment
     # Member 1: cancel pre-bookings not paid within 5 minutes, so their slots free up.
     expiry = asyncio.create_task(prebooking_expiry_loop())
     # Member 4: turn overstays recorded at exit into fines.
     fines = asyncio.create_task(fine_sync_loop())
+    # Member 1 (Nora)'s part: invoices for new payments, and their receipt emails (Gmail API).
+    invoices = asyncio.create_task(invoice_loop())
     yield
-    for task in (expiry, fines):
+    for task in (expiry, fines, invoices):
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
@@ -115,5 +121,6 @@ app.include_router(member_4_support_router)
 app.include_router(member_4_payments_router)
 app.include_router(voucher_host_router)  # Member 2 (Humaira)'s part: discount vouchers
 app.include_router(voucher_driver_router)
+app.include_router(member_1_invoices_router)  # Member 1 (Nora)'s part: invoices and PDF receipts
 frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
 app.mount("/", StaticFiles(directory=frontend_dir, html=True), name="frontend")
