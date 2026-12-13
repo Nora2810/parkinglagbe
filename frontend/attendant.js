@@ -14,6 +14,7 @@
   const toDate = (iso) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
   const time = (iso) => toDate(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const duration = (minutes) => (minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`);
+  const plateKey = (value) => String(value ?? "").replace(/[^a-z0-9]/gi, "").toUpperCase();
   const STATE_LABEL = { free: "Free", occupied: "Occupied", booked: "Booked now", maintenance: "Maintenance" };
   const VIEWS = {
     dashboard: "Dashboard",
@@ -102,6 +103,37 @@
     return body;
   }
 
+  async function recognizeImage(inputId, statusId) {
+    const input = $(inputId);
+    const image = input.files?.[0];
+    const status = $(statusId);
+    if (!image) return;
+    status.textContent = "Recognizing plate…";
+    try {
+      const form = new FormData();
+      form.append("image", image);
+      const result = await api("/api/v1/attendant/recognize-plate", {
+        method: "POST", body: form, headers: {},
+      });
+      if (inputId === "entry-plate-image") {
+        $("entry-plate").value = result.plate;
+        $("entry-error").textContent = "Check the recognized plate and correct it if needed before recording entry.";
+        status.textContent = `Recognized ${result.plate}${Number.isFinite(result.confidence) ? ` (${Math.round(result.confidence * 100)}% confidence)` : ""}.`;
+        $("entry-plate").focus();
+      } else {
+        const match = data.parked.find((item) => plateKey(item.vehicle_plate) === plateKey(result.plate));
+        if (!match) throw new Error(`Recognized ${result.plate}, but it is not parked at your gate. Select the correct vehicle manually.`);
+        $("exit-session").value = String(match.id);
+        $("exit-error").textContent = "";
+        status.textContent = `Matched ${result.plate} · slot ${match.slot_code}.`;
+      }
+    } catch (err) {
+      status.textContent = err.message;
+    } finally {
+      input.value = "";
+    }
+  }
+
   /* ------------------------------------------------------------ rendering */
 
   function render() {
@@ -134,16 +166,22 @@
     $("nav-parked").textContent = parked.length || "";
     $("nav-arrivals").textContent = arrivals.length || "";
 
-    // Entry form: only slots that can take a vehicle now.
+    // Entry mode: app arrivals are explicitly selected and validated server-side;
+    // walk-ins may only pick a currently free slot and must give an expected stay.
     const select = $("entry-slot");
     const chosen = select.value;
-    const usable = slots.filter((s) => s.state === "free" || s.state === "booked");
+    const usable = slots.filter((s) => s.state === "free");
     select.innerHTML = usable.length
-      ? `<option value="">Choose a slot…</option>` + usable.map((s) => `<option value="${s.id}">${esc(s.code)} · ${esc(s.area)} · Floor ${esc(s.floor)} · ${esc(s.type)}${
-        s.state === "booked" ? ` · booked for ${esc(s.booking.vehicle_plate)}` : ""}</option>`).join("")
+      ? `<option value="">Choose a slot…</option>` + usable.map((s) => `<option value="${s.id}">${esc(s.code)} · ${esc(s.area)} · Floor ${esc(s.floor)} · ${esc(s.type)}</option>`).join("")
       : `<option value="">No free slot right now</option>`;
     if (usable.some((s) => String(s.id) === chosen)) select.value = chosen;
-    $("entry-save").disabled = usable.length === 0 || !canEnter;
+    const bookingSelect = $("entry-booking");
+    const chosenBooking = bookingSelect.value;
+    bookingSelect.innerHTML = arrivals.length
+      ? `<option value="">Choose an app booking…</option>` + arrivals.map((a) => `<option value="${a.id}">#${a.id} · ${esc(a.vehicle_plate)} · ${esc(a.slot_code)} · ${a.status === "confirmed" ? "confirmed" : "pending"}</option>`).join("")
+      : `<option value="">No upcoming app bookings</option>`;
+    if (arrivals.some((a) => String(a.id) === chosenBooking)) bookingSelect.value = chosenBooking;
+    syncEntryMode();
     if (!canEnter) $("entry-error").textContent = blocked("entry");
     else if ($("entry-error").textContent === blocked("entry")) $("entry-error").textContent = "";
 
@@ -159,15 +197,15 @@
     else if ($("exit-error").textContent === blocked("exit")) $("exit-error").textContent = "";
 
     $("parked-rows").innerHTML = parked.map((p) => {
-      const late = p.booking_end && toDate(p.booking_end) < new Date();
+      const late = p.overstay_minutes > 0;
       return `
       <tr>
         <td class="code">${esc(p.vehicle_plate)}</td>
         <td class="code">${esc(p.slot_code)}</td>
         <td class="when">${esc(time(p.entry_at))}</td>
         <td>${p.booking_id
-          ? `<span class="code">#${esc(p.booking_id)}</span> <span class="${late ? "late" : "muted small"}">${late ? "booking ended" : "until"} ${esc(time(p.booking_end))}</span>`
-          : `<span class="tag s-walkin">Walk-in</span>`}</td>
+          ? `<span class="code">#${esc(p.booking_id)}</span> <span class="${late ? "late" : "muted small"}">${late ? `overstay ${esc(duration(p.overstay_minutes))}` : "until"} ${esc(time(p.booking_end))}</span>`
+          : `<span class="tag s-walkin">Walk-in</span>${p.booking_end ? ` <span class="${late ? "late" : "muted small"}">${late ? `overstay ${esc(duration(p.overstay_minutes))}` : "until"} ${esc(time(p.booking_end))}</span>` : ""}`}</td>
         <td>${esc(p.entry_by || "—")}</td>
         <td><button class="btn btn-sm btn-primary" type="button" data-exit="${p.id}">Record exit</button></td>
       </tr>`;
@@ -222,23 +260,43 @@
 
   /* ------------------------------------------------------------ actions */
 
+  function syncEntryMode() {
+    const walkIn = $("entry-mode").value === "walk_in";
+    $("entry-booking-field").hidden = walkIn;
+    $("entry-slot-field").hidden = !walkIn;
+    $("entry-duration-field").hidden = !walkIn;
+    const canEnter = Boolean(data?.gate?.can_enter);
+    const hasTarget = walkIn
+      ? data?.slots.some((slot) => slot.state === "free")
+      : data?.arrivals.length > 0;
+    $("entry-save").disabled = !canEnter || !hasTarget;
+  }
+
   $("entry-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const error = $("entry-error");
     error.textContent = "";
-    const slotId = Number($("entry-slot").value);
+    const entryType = $("entry-mode").value;
+    const selectedBooking = data.arrivals.find((item) => item.id === Number($("entry-booking").value));
+    const slotId = entryType === "booking" ? Number(selectedBooking?.slot_id) : Number($("entry-slot").value);
     const plate = $("entry-plate").value.trim();
-    if (!slotId) { error.textContent = "Choose a slot."; $("entry-slot").focus(); return; }
+    if (entryType === "booking" && !selectedBooking) { error.textContent = "Choose an app booking."; $("entry-booking").focus(); return; }
+    if (entryType === "walk_in" && !slotId) { error.textContent = "Choose a free slot for the walk-in."; $("entry-slot").focus(); return; }
     if (plate.replace(/[^A-Za-z0-9]/g, "").length < 2) { error.textContent = "Enter the vehicle's plate number."; $("entry-plate").focus(); return; }
     const button = $("entry-save");
     button.disabled = true;
     try {
       const { session } = await api("/api/v1/attendant/entry", {
-        method: "POST", body: JSON.stringify({ slot_id: slotId, vehicle_plate: plate }),
+        method: "POST", body: JSON.stringify({
+          slot_id: slotId, vehicle_plate: plate, entry_type: entryType,
+          booking_id: entryType === "booking" ? selectedBooking.id : null,
+          expected_duration_minutes: entryType === "walk_in" ? Number($("entry-duration").value) : null,
+        }),
       });
       toast(`${session.vehicle_plate} entered slot ${session.slot_code} at ${session.gate}${session.walk_in ? " (walk-in)" : ` · booking #${session.booking_id}`}.`);
       $("entry-plate").value = "";
       $("entry-slot").value = "";
+      $("entry-booking").value = "";
       await load();
     } catch (err) {
       error.textContent = err.message;
@@ -247,7 +305,20 @@
     }
   });
 
+  $("entry-mode").addEventListener("change", () => {
+    syncEntryMode();
+    $("entry-error").textContent = "";
+  });
+  $("entry-booking").addEventListener("change", () => {
+    const booking = data.arrivals.find((item) => item.id === Number($("entry-booking").value));
+    if (booking) $("entry-plate").value = booking.vehicle_plate;
+    $("entry-error").textContent = "";
+  });
   $("entry-plate").addEventListener("input", () => { $("entry-error").textContent = ""; });
+  $("entry-recognize").addEventListener("click", () => $("entry-plate-image").click());
+  $("entry-plate-image").addEventListener("change", () => recognizeImage("entry-plate-image", "entry-scan-status"));
+  $("exit-recognize").addEventListener("click", () => $("exit-plate-image").click());
+  $("exit-plate-image").addEventListener("change", () => recognizeImage("exit-plate-image", "exit-scan-status"));
 
   async function recordExit(sessionId) {
     const p = data.parked.find((x) => x.id === Number(sessionId));
@@ -255,7 +326,7 @@
     try {
       const { session } = await api(`/api/v1/attendant/exit/${p.id}`, { method: "POST" });
       toast(`${session.vehicle_plate} left ${session.slot_code} at ${session.gate} after ${duration(session.stay_minutes)}${
-        session.overstay_minutes ? ` (${duration(session.overstay_minutes)} past the booking)` : ""}.`);
+        session.overstay_minutes ? ` (${duration(session.overstay_minutes)} past its expected end)` : ""}.`);
       await load();
       return true;
     } catch (err) {
@@ -287,13 +358,10 @@
     const id = e.target.closest("[data-checkin]")?.dataset.checkin;
     if (!id) return;
     const a = data.arrivals.find((x) => x.id === Number(id));
-    const select = $("entry-slot");
-    if (![...select.options].some((o) => o.value === String(a.slot_id))) {
-      toast(`Slot ${a.slot_code} cannot take a vehicle right now.`, true);
-      return;
-    }
     location.hash = "#entry-exit";
-    select.value = String(a.slot_id);
+    $("entry-mode").value = "booking";
+    syncEntryMode();
+    $("entry-booking").value = String(a.id);
     $("entry-plate").value = a.vehicle_plate;
     $("entry-error").textContent = "";
     $("entry-save").focus();

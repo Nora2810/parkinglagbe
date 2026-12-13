@@ -124,6 +124,7 @@ After you sign in, the home page shows the links for your role.
 | `/members/member_4/support.html`                  | Driver, Host, Admin | M2 F4: Support tickets |
 | `/members/member_4/fines.html`                    | Driver, Host | M3 F4: Fines (driver pays; host sets rate, waives) |
 | `/members/member_4/payments.html`                 | Driver | M4 F4: Payment history |
+| `/attendant.html#entry-exit`                          | Attendant | App-booking check-in or walk-in check-in, optional plate photo recognition, and live expected-end/overstay display |
 | `/attendant.html#entry-exit` → "Cash at exit"     | Attendant | M4 F4: record cash at the exit gate |
 
 ## API overview
@@ -144,6 +145,7 @@ After you sign in, the home page shows the links for your role.
 | `POST /api/v1/auto-assign/preview` · `/book`                      | Driver | M2 F2: nearest free slot / book it |
 | `GET /api/v1/availability/dashboard`                              | Driver | M1 F3: live availability |
 | `POST /api/v1/bookings` · `PUT /api/v1/bookings/{id}` · `GET /api/v1/bookings/mine` | Driver | M2 F3: booking with conflict check |
+| `POST /api/v1/attendant/recognize-plate` (multipart image) | Attendant | M3 F3: Plate Recognizer scan for gate entry/exit; requires a server-side token |
 | `GET /api/v1/history/vehicles` · `GET /api/v1/history/vehicles/{id}?date_from=&date_to=` | Driver | M1 F4: vehicle parking history |
 | `GET /api/v1/reviews/mine` · `POST /api/v1/reviews` · `PUT /api/v1/reviews/{id}` · `GET /api/v1/reviews/slots` | Driver, Host | M2 F4: ratings and reviews |
 | `GET /api/v1/support/mine` · `POST /api/v1/support` · `GET /api/v1/support/inbox` · `PATCH /api/v1/support/{id}` | Driver, Host, Admin | M2 F4: support tickets |
@@ -184,12 +186,28 @@ run-local.ps1 / .sh       local launcher
 
 ## Team members
 
-| # | ID       | Name                       | Module 1 (Vehicles & Slots)   | Module 2 (Booking)            |
-| - | -------- | -------------------------- | ----------------------------- | ----------------------------- |
-| 1 | 23201263 | Nuzhat Tabassum Nora       | F1 Vehicle registration       | F1 Slot pre-booking           |
-| 2 | 23201567 | Humaira Fairuj             | F2 Slot administration        | F2 Auto-assign nearest slot   |
-| 3 | 22301170 | Abrar Zaheen               | F3 Live availability          | F3 Booking conflict detection |
-| 4 | 23201568 | Md Mursalin Biswas Shishir | F4 Vehicle parking history    | F4 Ratings, reviews & support tickets |
+| # | ID       | Name                       | Module 1 | Module 2 | Module 3 (revised requirements) |
+| - | -------- | -------------------------- | -------- | -------- | ------------------------------- |
+| 1 | 23201263 | Nuzhat Tabassum Nora       | F1 Vehicle registration | F1 Slot pre-booking | Entry/exit logging and receipts |
+| 2 | 23201567 | Humaira Fairuj             | F2 Slot administration | F2 Nearest-slot assignment | Host analytics/alerts and vouchers |
+| 3 | 22301170 | Abrar Zaheen               | F3 Live availability | F3 Booking conflict detection | F3 Gate plate verification with Plate Recognizer |
+| 4 | 23201568 | Md Mursalin Biswas Shishir | F4 Vehicle parking history | F4 Reviews and support | F3 Fines/violation tracking |
+
+The revised requirements file is `CSE471_S9_G2_Requirements_new.pdf`; it supersedes the earlier PDF where assignments differ. Member 3's Module 4 row is blank in that file. Overstay duration can be detected and displayed during an active parking session, while fine calculation and violation records remain Member 4's responsibility.
+
+### Plate recognition setup
+
+The attendant's Entry & Exit panel has separate app-booking and walk-in modes. Booking check-in verifies the selected booking's plate, status, slot, and arrival time against the database. Walk-in check-in requires a free slot and expected stay duration, then creates an active parking session with an expected exit time so the slot appears occupied in live availability. Walk-ins do not create booking fines.
+
+The driver availability dashboard marks active sessions and bookings happening now as **Occupied**, and upcoming bookings as **Reserved later**. This keeps current occupancy clear while still showing booked slots.
+
+The panel can upload a plate photo to the backend endpoint, which sends it to Plate Recognizer Snapshot Cloud and returns the recognized plate for staff review. This is an external API and the photo is sent to the provider. Bengali-script plates are not reliably recognized by the current provider/integration; attendants need to correct the plate in English or enter it manually. Keep the provider token in the ignored `backend/.env` file:
+
+```ini
+PLATE_RECOGNIZER_TOKEN=your_token
+```
+
+Without a token, the attendant can still enter a plate manually. Never put the token in JavaScript or commit it. Plate Recognizer also offers an on-premise SDK, which needs a separate local deployment.
 
 Member 4, Module 3 F4 (Fine calculation & violation tracking): when the attendant records the exit of a
 booked vehicle after its booking ended, a fine is created automatically: the host's fine rate per hour ×

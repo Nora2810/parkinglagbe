@@ -36,6 +36,7 @@ class SlotStatus(str, Enum):
 class AvailabilityState(str, Enum):
     VACANT = "vacant"
     OCCUPIED = "occupied"
+    RESERVED = "reserved"
     MAINTENANCE = "maintenance"
 
 
@@ -63,6 +64,7 @@ class AreaAvailability(BaseModel):
     bookable: int
     vacant: int
     occupied: int
+    reserved: int
     maintenance: int
     occupancy_percent: int
 
@@ -71,6 +73,7 @@ class DashboardSummary(BaseModel):
     bookable: int
     vacant: int
     occupied: int
+    reserved: int
     maintenance: int
     area_count: int
 
@@ -155,12 +158,17 @@ def build_dashboard(db, filters: AvailabilityFilters | None = None,
         """, tuple(params))
         occupied_rows = _cursor_rows(cursor, """
             SELECT slot_id FROM parking_sessions
-            WHERE exit_at IS NULL OR status = 'active'
+            WHERE exit_at IS NULL AND status = 'active'
             UNION
             SELECT slot_id FROM bookings
             WHERE status IN ('pending', 'confirmed') AND start_at <= %s AND end_at > %s
         """, (now, now))
         occupied_ids = {int(row["slot_id"]) for row in occupied_rows}
+        reserved_rows = _cursor_rows(cursor, """
+            SELECT DISTINCT slot_id FROM bookings
+            WHERE status IN ('pending', 'confirmed') AND start_at > %s AND end_at > %s
+        """, (now, now))
+        reserved_ids = {int(row["slot_id"]) for row in reserved_rows}
         option_rows = _cursor_rows(cursor, """
             SELECT DISTINCT s.floor, s.slot_type FROM slots s
             JOIN parking_areas a ON a.id = s.area_id WHERE a.is_active = 1
@@ -175,7 +183,7 @@ def build_dashboard(db, filters: AvailabilityFilters | None = None,
         area_id = int(row["area_id"])
         area_info[area_id] = row
         count = counts.setdefault(area_id, {
-            "bookable": 0, "vacant": 0, "occupied": 0, "maintenance": 0,
+            "bookable": 0, "vacant": 0, "occupied": 0, "reserved": 0, "maintenance": 0,
         })
         if row["slot_status"] == SlotStatus.MAINTENANCE.value:
             state = AvailabilityState.MAINTENANCE
@@ -184,6 +192,11 @@ def build_dashboard(db, filters: AvailabilityFilters | None = None,
             state = AvailabilityState.OCCUPIED
             count["bookable"] += 1
             count["occupied"] += 1
+        elif int(row["id"]) in reserved_ids:
+            state = AvailabilityState.RESERVED
+            count["bookable"] += 1
+            count["vacant"] += 1  # still unoccupied now; the reservation is shown separately
+            count["reserved"] += 1
         else:
             state = AvailabilityState.VACANT
             count["bookable"] += 1
@@ -210,6 +223,7 @@ def build_dashboard(db, filters: AvailabilityFilters | None = None,
             bookable=sum(area.bookable for area in areas),
             vacant=sum(area.vacant for area in areas),
             occupied=sum(area.occupied for area in areas),
+            reserved=sum(area.reserved for area in areas),
             maintenance=sum(area.maintenance for area in areas),
             area_count=len(areas),
         ),

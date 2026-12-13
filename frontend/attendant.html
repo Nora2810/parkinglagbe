@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="members/member_2/host-slots.css?v=3">
   <link rel="stylesheet" href="members/member_2/host-dashboard.css?v=2">
   <link rel="stylesheet" href="core/gate-log.css?v=1">
-  <link rel="stylesheet" href="attendant.css?v=3">
+  <link rel="stylesheet" href="attendant.css?v=4">
   <link rel="stylesheet" href="core/ui.css?v=1">
 </head>
 <body>
@@ -67,19 +67,46 @@
       <section class="view" data-view="entry-exit" hidden>
         <form class="panel entry-panel" id="entry-form" novalidate>
           <h2>Record a vehicle entry</h2>
+          <div class="field entry-mode-field">
+            <label class="lbl" for="entry-mode">ENTRY TYPE</label>
+            <select class="input" id="entry-mode">
+              <option value="booking">App booking</option>
+              <option value="walk_in">Walk-in (no app booking)</option>
+            </select>
+          </div>
           <div class="entry-row">
-            <div class="field">
+            <div class="field" id="entry-booking-field">
+              <label class="lbl" for="entry-booking">APP BOOKING</label>
+              <select class="input" id="entry-booking" required></select>
+            </div>
+            <div class="field" id="entry-slot-field" hidden>
               <label class="lbl" for="entry-slot">SLOT</label>
               <select class="input" id="entry-slot" required></select>
             </div>
             <div class="field">
               <label class="lbl" for="entry-plate">VEHICLE PLATE</label>
               <input class="input plate-input" id="entry-plate" maxlength="40" autocomplete="off" placeholder="e.g. DHAKA METRO GA 11-1234" required>
+              <div class="plate-tools">
+                <input id="entry-plate-image" type="file" accept="image/*" capture="environment" hidden>
+                <button class="btn btn-sm" id="entry-recognize" type="button">Scan plate photo</button>
+                <span class="muted small" id="entry-scan-status" aria-live="polite"></span>
+              </div>
             </div>
             <button class="btn btn-primary btn-lg" id="entry-save" type="submit">Record entry</button>
           </div>
+          <div class="field entry-duration-field" id="entry-duration-field" hidden>
+            <label class="lbl" for="entry-duration">EXPECTED WALK-IN STAY</label>
+            <select class="input" id="entry-duration">
+              <option value="30">30 minutes</option>
+              <option value="60" selected>1 hour</option>
+              <option value="120">2 hours</option>
+              <option value="240">4 hours</option>
+              <option value="480">8 hours</option>
+              <option value="720">12 hours</option>
+            </select>
+          </div>
           <p class="err" id="entry-error" role="alert"></p>
-          <p class="muted small">A booked slot only takes its own (paid) vehicle. Any other free slot takes walk-ins.</p>
+          <p class="muted small">App bookings are matched against the database. Walk-ins need a free slot and an expected stay duration.</p>
         </form>
 
         <form class="panel entry-panel" id="exit-form" novalidate>
@@ -88,6 +115,11 @@
             <div class="field">
               <label class="lbl" for="exit-session">PARKED VEHICLE</label>
               <select class="input" id="exit-session" required></select>
+              <div class="plate-tools">
+                <input id="exit-plate-image" type="file" accept="image/*" capture="environment" hidden>
+                <button class="btn btn-sm" id="exit-recognize" type="button">Scan plate photo</button>
+                <span class="muted small" id="exit-scan-status" aria-live="polite"></span>
+              </div>
             </div>
             <button class="btn btn-primary btn-lg" id="exit-save" type="submit">Record exit</button>
           </div>
@@ -141,7 +173,7 @@
 
   <script src="core/api.js"></script>
   <script src="core/gate-log.js?v=1"></script>
-  <script src="attendant.js?v=3"></script>
+  <script src="attendant.js?v=4"></script>
   <script src="members/member_4/attendant-cash.js?v=1"></script>
 </body>
 </html>

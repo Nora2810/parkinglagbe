@@ -261,7 +261,8 @@
     const cards = [
       { label: "BOOKABLE SLOTS", value: summary.bookable, caption: `across ${summary.area_count} parking areas`, tone: "" },
       { label: "VACANT", value: summary.vacant, caption: "free to book now", tone: "vacant" },
-      { label: "OCCUPIED", value: summary.occupied, caption: "vehicles inside or booked", tone: "" },
+      { label: "OCCUPIED", value: summary.occupied, caption: "vehicles inside or booked now", tone: "" },
+      { label: "RESERVED LATER", value: summary.reserved, caption: "upcoming app bookings", tone: "reserved" },
       { label: "MAINTENANCE", value: summary.maintenance, caption: "excluded from counts", tone: "maintenance" },
     ];
     el("summary").innerHTML = cards.map((card) => `
@@ -313,7 +314,7 @@
           <span class="area-vacant">${area.vacant}</span>
           <span class="area-vacant-label">vacant</span>
           <div class="bar"><div class="bar-fill" style="width:${occupancy}%"></div></div>
-          <p class="area-caption">${area.occupied} occupied · ${area.bookable} bookable slots</p>
+          <p class="area-caption">${area.occupied} occupied · ${area.reserved} reserved later · ${area.bookable} bookable slots</p>
         </button>`;
     }).join("");
   }
@@ -333,8 +334,9 @@
       .sort((a, b) => floorOrder(a) - floorOrder(b) || a.localeCompare(b));
     const groups = floors.map((floor) => {
       const slots = areaSlots.filter((slot) => slot.floor === floor);
-      const vacant = slots.filter((slot) => slot.state === "vacant").length;
+      const vacant = slots.filter((slot) => slot.state === "vacant" || slot.state === "reserved").length;
       const occupied = slots.filter((slot) => slot.state === "occupied").length;
+      const reserved = slots.filter((slot) => slot.state === "reserved").length;
       const label = floor.toUpperCase() === "G" ? "Ground floor" : `Floor ${floor}`;
       const cards = slots.map((slot) => `
         <button type="button" class="slot slot--${slot.state} ${slot.id === state.selectedSlotId ? "is-selected" : ""}"
@@ -348,7 +350,7 @@
         <div class="floor-group">
           <div class="floor-head">
             <h3 class="floor-name">${escapeHtml(label)}</h3>
-            <p class="floor-count">${vacant} vacant · ${occupied} occupied</p>
+            <p class="floor-count">${vacant} vacant · ${occupied} occupied · ${reserved} reserved later</p>
           </div>
           <div class="slot-grid">${cards}</div>
         </div>`;
@@ -360,6 +362,8 @@
     const hint = el("booking-hint");
     if (selected?.state === "occupied") {
       hint.textContent = "Occupied now. Select a future time and the system will check whether this slot is free then.";
+    } else if (selected?.state === "reserved") {
+      hint.textContent = "Reserved for a later booking. You can still choose it; availability will be checked for your requested time.";
     } else {
       hint.textContent = "Select any active slot. Availability is checked for your requested booking time.";
     }

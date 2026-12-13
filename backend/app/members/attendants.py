@@ -35,12 +35,14 @@ Rules
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+import httpx
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.database import get_db, utcnow
@@ -60,6 +62,8 @@ attendant_router = APIRouter(prefix="/api/v1/attendant", tags=["attendants"])
 SHIFTS = ("Morning", "Evening", "Night", "Full day")
 ENTRY_GRACE = timedelta(minutes=15)  # a booked driver may arrive this early
 BAD_LOGIN = "Phone number or password is incorrect."
+PLATE_RECOGNIZER_URL = "https://api.platerecognizer.com/v1/plate-reader/"
+MAX_PLATE_IMAGE_BYTES = 3 * 1024 * 1024
 
 
 # ---------------------------------------------------------------------------
@@ -87,6 +91,8 @@ def ensure_attendant_schema() -> None:
             cursor.execute("ALTER TABLE parking_sessions ADD COLUMN entry_by INT NULL")
         if "exit_by" not in existing:
             cursor.execute("ALTER TABLE parking_sessions ADD COLUMN exit_by INT NULL")
+        if "expected_exit_at" not in existing:
+            cursor.execute("ALTER TABLE parking_sessions ADD COLUMN expected_exit_at DATETIME NULL")
         # The gate each attendant works at (gates.py creates the gates table first).
         cursor.execute("""SELECT column_name FROM information_schema.columns
                           WHERE table_schema = DATABASE() AND table_name = 'attendants'""")
@@ -496,6 +502,9 @@ def _attendant_info(att: dict) -> dict:
 class EntryIn(BaseModel):
     slot_id: int = Field(gt=0)
     vehicle_plate: str = Field(min_length=1, max_length=40)
+    entry_type: Literal["booking", "walk_in"] | None = None
+    booking_id: int | None = Field(default=None, gt=0)
+    expected_duration_minutes: int | None = Field(default=None, ge=15, le=720)
 
     @field_validator("vehicle_plate")
     @classmethod
@@ -503,11 +512,60 @@ class EntryIn(BaseModel):
         return clean_plate(value)
 
 
+@attendant_router.post("/recognize-plate")
+async def recognize_plate(att: CurrentAttendant, image: UploadFile = File(...)) -> dict:
+    """Recognize a gate photo without exposing the Plate Recognizer token to browsers."""
+    if not att.get("gate_id") or not att.get("gate_active"):
+        raise HTTPException(status_code=403, detail="You need an active assigned gate to recognize a plate.")
+    token = os.getenv("PLATE_RECOGNIZER_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(status_code=503, detail="Plate recognition is not configured. Add PLATE_RECOGNIZER_TOKEN to backend/.env.")
+    if not image.content_type or not image.content_type.startswith("image/"):
+        raise HTTPException(status_code=415, detail="Upload a JPG, PNG, or other supported image.")
+    content = await image.read(MAX_PLATE_IMAGE_BYTES + 1)
+    if not content:
+        raise HTTPException(status_code=400, detail="The selected image is empty.")
+    if len(content) > MAX_PLATE_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="The image must be 3 MB or smaller.")
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.post(
+                PLATE_RECOGNIZER_URL,
+                headers={"Authorization": f"Token {token}"},
+                files={"upload": (image.filename or "plate-image", content, image.content_type)},
+            )
+        response.raise_for_status()
+    except httpx.TimeoutException as exc:
+        raise HTTPException(status_code=504, detail="Plate recognition timed out. Try again or enter the plate manually.") from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail="Plate recognition service rejected the request. Check its token and try again.") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Plate recognition service is unavailable. Try again or enter the plate manually.") from exc
+    try:
+        result = response.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Plate recognition returned an invalid response.") from exc
+    detections = result.get("results") or []
+    if not detections or not detections[0].get("plate"):
+        raise HTTPException(status_code=422, detail=(
+            "No plate was recognized. Snapshot may not read Bengali-script plates; enter the English plate manually or try a clearer photo."))
+    best = max(detections, key=lambda item: item.get("score", 0))
+    try:
+        plate = clean_plate(best["plate"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The recognized text is not a valid plate. Enter it manually.") from exc
+    region = best.get("region") or {}
+    return {"plate": plate, "confidence": best.get("score"),
+            "region": region.get("code") if isinstance(region, dict) else None}
+
+
 def _parked_out(row: dict) -> dict:
+    expected_end = row.get("booking_end") or row.get("expected_exit_at")
     return {"id": row["id"], "slot_id": row["slot_id"], "slot_code": row["slot_code"],
             "vehicle_plate": row["vehicle_plate"], "booking_id": row["booking_id"],
             "entry_at": as_utc(row["entry_at"]), "entry_by": row.get("entry_by_name"),
-            "booking_end": as_utc(row.get("booking_end"))}
+            "booking_end": as_utc(expected_end),
+            "overstay_minutes": overstay_minutes(utcnow(), expected_end)}
 
 
 @attendant_router.get("/overview")
@@ -523,7 +581,7 @@ def overview(att: CurrentAttendant) -> dict:
             return {"attendant": info, "gate": None, "slots": [], "parked": [], "arrivals": [], "recent": []}
         cursor.execute("""
             SELECT p.id, p.slot_id, s.code AS slot_code, p.vehicle_plate, p.booking_id, p.entry_at,
-                   u.full_name AS entry_by_name, b.end_at AS booking_end
+                   p.expected_exit_at, u.full_name AS entry_by_name, b.end_at AS booking_end
             FROM parking_sessions p JOIN slots s ON s.id = p.slot_id
             LEFT JOIN users u ON u.id = p.entry_by
             LEFT JOIN bookings b ON b.id = p.booking_id
@@ -614,21 +672,40 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
                            ORDER BY b.start_at""", (slot["id"], now + ENTRY_GRACE, now))
         bookings = cursor.fetchall()
         booking = next((b for b in bookings if b["k"] == key), None)
+        if payload.entry_type == "booking":
+            if payload.booking_id is None:
+                raise HTTPException(status_code=422, detail="Choose the app booking for this arrival.")
+            booking = next((b for b in bookings if b["id"] == payload.booking_id), None)
+            if booking is None:
+                raise HTTPException(status_code=409, detail="That booking is not active for this slot and arrival time.")
+            if booking["k"] != key:
+                raise HTTPException(status_code=409, detail="The scanned plate does not match the selected app booking.")
+        elif payload.entry_type == "walk_in":
+            if payload.booking_id is not None:
+                raise HTTPException(status_code=422, detail="A walk-in cannot be linked to an app booking.")
+            if payload.expected_duration_minutes is None:
+                raise HTTPException(status_code=422, detail="Choose how long the walk-in expects to stay.")
+            if bookings:
+                raise HTTPException(status_code=409, detail=(
+                    f"Slot {slot['code']} is reserved for an app booking. Choose a free slot for the walk-in."))
+            booking = None
         if booking and booking["status"] != "confirmed":
             raise HTTPException(status_code=409, detail=(
                 f"Booking #{booking['id']} for {payload.vehicle_plate} is not paid yet. "
                 "The driver must pay before parking."))
-        if booking is None and bookings:
+        if payload.entry_type is None and booking is None and bookings:
             other = bookings[0]
             raise HTTPException(status_code=409, detail=(
                 f"Slot {slot['code']} is booked for {other['vehicle_plate']} right now. "
                 "Use another slot."))
 
+        expected_exit_at = (now + timedelta(minutes=payload.expected_duration_minutes)
+                            if payload.entry_type == "walk_in" else None)
         cursor.execute("""INSERT INTO parking_sessions (booking_id, slot_id, vehicle_plate, entry_at,
-                                                        status, entry_by, entry_gate_id, gate)
-                          VALUES (%s, %s, %s, %s, 'active', %s, %s, %s)""",
+                                                        expected_exit_at, status, entry_by, entry_gate_id, gate)
+                          VALUES (%s, %s, %s, %s, %s, 'active', %s, %s, %s)""",
                        (booking["id"] if booking else None, slot["id"], payload.vehicle_plate,
-                        now, att["id"], att["gate_id"], gate_label(att["gate_name"], None)))
+                        now, expected_exit_at, att["id"], att["gate_id"], gate_label(att["gate_name"], None)))
         session_id = cursor.lastrowid
         db.commit()
         return {"session": {"id": session_id, "slot_id": slot["id"], "slot_code": slot["code"],
@@ -636,7 +713,8 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
                             "booking_id": booking["id"] if booking else None,
                             "walk_in": booking is None, "entry_at": as_utc(now),
                             "gate": att["gate_name"],
-                            "booking_end": as_utc(booking["end_at"]) if booking else None}}
+                            "booking_end": as_utc(booking["end_at"]) if booking else as_utc(expected_exit_at),
+                            "expected_exit_at": as_utc(expected_exit_at)}}
     except Exception:
         db.rollback()
         raise
@@ -652,7 +730,7 @@ def record_exit(session_id: int, att: CurrentAttendant) -> dict:
     try:
         _require_gate(att, "exit")
         cursor.execute("""SELECT p.id, p.vehicle_plate, p.entry_at, p.exit_at, p.gate, s.code AS slot_code,
-                                 s.area_id, b.end_at AS booking_end, eg.name AS entry_gate_name
+                                 s.area_id, p.expected_exit_at, b.end_at AS booking_end, eg.name AS entry_gate_name
                           FROM parking_sessions p JOIN slots s ON s.id = p.slot_id
                           LEFT JOIN bookings b ON b.id = p.booking_id
                           LEFT JOIN gates eg ON eg.id = p.entry_gate_id
@@ -678,7 +756,7 @@ def record_exit(session_id: int, att: CurrentAttendant) -> dict:
                             "slot_code": row["slot_code"], "entry_at": as_utc(row["entry_at"]),
                             "exit_at": as_utc(now), "gate": att["gate_name"],
                             "stay_minutes": stay_minutes(row["entry_at"], now),
-                            "overstay_minutes": overstay_minutes(now, row["booking_end"])}}
+                            "overstay_minutes": overstay_minutes(now, row["booking_end"] or row["expected_exit_at"])}}
     except Exception:
         db.rollback()
         raise

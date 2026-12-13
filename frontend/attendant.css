@@ -4,15 +4,19 @@
 .small { font-size: 12px; }
 .entry-panel { margin-bottom: 22px; }
 .entry-panel h2 { margin-bottom: 12px; }
-.entry-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.4fr) auto; gap: 12px; align-items: end; }
+.entry-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.4fr) auto; gap: 12px; align-items: start; }
 .entry-row .field { margin-bottom: 0; }
-.entry-row .btn-lg { height: 42px; }
+.entry-row .btn-lg { height: 42px; align-self: end; }
+.plate-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.plate-tools .btn { flex: none; }
+.plate-tools .small { min-width: 0; overflow-wrap: anywhere; }
 select.input { appearance: auto; }
 .plate-input { font-family: var(--mono); text-transform: uppercase; }
 #entry-error, #exit-error { min-height: 16px; margin: 8px 0 4px; font-size: 12px; }
 .exit-row { display: grid; grid-template-columns: minmax(260px, 1fr) auto; gap: 12px; align-items: end; }
-.exit-row .field { margin-bottom: 0; }
-.exit-row .btn-lg { height: 42px; }
+.exit-row .field { margin-bottom: 0; align-self: start; }
+.exit-row .btn-lg { height: 42px; align-self: end; }
+.entry-mode-field, .entry-duration-field { max-width: 360px; margin-bottom: 12px; }
 .view-note { margin: 0 0 12px; }
 
 /* Sidebar: one item per page, with live counts. */

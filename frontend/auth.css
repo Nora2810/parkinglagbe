@@ -38,7 +38,7 @@
   align-self: start;    /* stops the grid from stretching it to the full page height */
   display: flex;
   flex-direction: column;
-  justify-content: space-between; /* brand on top, copy pinned to the bottom: no empty strip below */
+  justify-content: flex-start;
   gap: 24px;
   padding: clamp(32px, 5vh, 56px) 48px;
   overflow: hidden;
@@ -79,7 +79,7 @@
   font-weight: 800;
 }
 
-.auth-aside-copy { position: relative; z-index: 1; max-width: 600px; }
+.auth-aside-copy { position: relative; z-index: 1; max-width: 600px; margin-block: auto; }
 .auth-kicker { margin: 0 0 clamp(14px, 2vh, 22px); color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .14em; }
 .auth-aside h2 { margin: 0 0 clamp(28px, 4.5vh, 48px); font-size: clamp(30px, 5.6vh, 54px); line-height: 1.15; letter-spacing: -.02em; }
 .auth-points { display: grid; gap: clamp(20px, 4vh, 40px); margin: 0; padding: 0; list-style: none; }
