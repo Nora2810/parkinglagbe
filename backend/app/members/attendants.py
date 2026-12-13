@@ -505,11 +505,49 @@ class EntryIn(BaseModel):
     entry_type: Literal["booking", "walk_in"] | None = None
     booking_id: int | None = Field(default=None, gt=0)
     expected_duration_minutes: int | None = Field(default=None, ge=15, le=720)
+    entry_payment_received: bool = False
 
     @field_validator("vehicle_plate")
     @classmethod
     def _plate(cls, value: str) -> str:
         return clean_plate(value)
+
+
+@attendant_router.get("/walk-in-quote")
+def walk_in_quote(att: CurrentAttendant, slot_id: int = Query(gt=0),
+                  expected_duration_minutes: int = Query(ge=15, le=720),
+                  vehicle_plate: str | None = Query(None, max_length=40)) -> dict:
+    _require_gate(att, "entry")
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT id, area_id, slot_type, status, hourly_rate
+                          FROM slots WHERE id = %s AND host_id = %s""",
+                       (slot_id, att["host_id"]))
+        slot = cursor.fetchone()
+        if slot is None or slot["area_id"] != att["gate_area_id"]:
+            raise HTTPException(status_code=404, detail="Choose a slot at your assigned gate.")
+        if slot["status"] != "active":
+            raise HTTPException(status_code=409, detail="This slot is in maintenance.")
+        now = utcnow()
+        expected_exit_at = now + timedelta(minutes=expected_duration_minutes)
+        cursor.execute("SELECT 1 FROM parking_sessions WHERE slot_id = %s AND exit_at IS NULL", (slot_id,))
+        if cursor.fetchone():
+            raise HTTPException(status_code=409, detail="This slot is already occupied.")
+        cursor.execute("""SELECT 1 FROM bookings WHERE slot_id = %s
+                          AND status IN ('pending', 'confirmed')
+                          AND start_at < %s AND end_at > %s LIMIT 1""",
+                       (slot_id, expected_exit_at, now))
+        if cursor.fetchone():
+            raise HTTPException(status_code=409, detail="This slot is reserved during the expected walk-in stay.")
+        from backend.app.members.member_4_payments import walkin_fee_for_window
+        amount = walkin_fee_for_window(cursor, vehicle_plate or "", slot["slot_type"],
+                                       slot["hourly_rate"], now, expected_exit_at)
+        return {"amount": float(amount), "currency": "BDT",
+                "expected_duration_minutes": expected_duration_minutes}
+    finally:
+        cursor.close()
+        db.close()
 
 
 @attendant_router.post("/recognize-plate")
@@ -638,7 +676,8 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
     cursor = db.cursor(dictionary=True)
     try:
         _require_gate(att, "entry")
-        cursor.execute("SELECT id, code, status, area_id FROM slots WHERE id = %s AND host_id = %s FOR UPDATE",
+        cursor.execute("""SELECT id, code, status, area_id, slot_type, hourly_rate
+                          FROM slots WHERE id = %s AND host_id = %s FOR UPDATE""",
                        (payload.slot_id, att["host_id"]))
         slot = cursor.fetchone()
         if slot is None:
@@ -683,11 +722,6 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
         elif payload.entry_type == "walk_in":
             if payload.booking_id is not None:
                 raise HTTPException(status_code=422, detail="A walk-in cannot be linked to an app booking.")
-            if payload.expected_duration_minutes is None:
-                raise HTTPException(status_code=422, detail="Choose how long the walk-in expects to stay.")
-            if bookings:
-                raise HTTPException(status_code=409, detail=(
-                    f"Slot {slot['code']} is reserved for an app booking. Choose a free slot for the walk-in."))
             booking = None
         if booking and booking["status"] != "confirmed":
             raise HTTPException(status_code=409, detail=(
@@ -699,20 +733,47 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
                 f"Slot {slot['code']} is booked for {other['vehicle_plate']} right now. "
                 "Use another slot."))
 
-        expected_exit_at = (now + timedelta(minutes=payload.expected_duration_minutes)
-                            if payload.entry_type == "walk_in" else None)
+        expected_exit_at = None
+        if booking is None:
+            if payload.expected_duration_minutes is None:
+                raise HTTPException(status_code=422, detail="Choose how long the walk-in expects to stay.")
+            if not payload.entry_payment_received:
+                raise HTTPException(status_code=422, detail="Collect the displayed walk-in fee before recording entry.")
+            expected_exit_at = now + timedelta(minutes=payload.expected_duration_minutes)
+            cursor.execute("""SELECT 1 FROM bookings WHERE slot_id = %s
+                              AND status IN ('pending', 'confirmed')
+                              AND start_at < %s AND end_at > %s LIMIT 1""",
+                           (slot["id"], expected_exit_at, now))
+            if cursor.fetchone():
+                raise HTTPException(status_code=409, detail=(
+                    f"Slot {slot['code']} is reserved during the expected walk-in stay. Choose another slot."))
+        elif payload.entry_payment_received:
+            raise HTTPException(status_code=422, detail="App bookings are already paid; entry cash is for walk-ins only.")
         cursor.execute("""INSERT INTO parking_sessions (booking_id, slot_id, vehicle_plate, entry_at,
                                                         expected_exit_at, status, entry_by, entry_gate_id, gate)
                           VALUES (%s, %s, %s, %s, %s, 'active', %s, %s, %s)""",
                        (booking["id"] if booking else None, slot["id"], payload.vehicle_plate,
                         now, expected_exit_at, att["id"], att["gate_id"], gate_label(att["gate_name"], None)))
         session_id = cursor.lastrowid
+        upfront_fee = None
+        if booking is None:
+            from backend.app.members.member_4_payments import new_tran_id, record_payment, walkin_fee_for_window
+            upfront_fee = walkin_fee_for_window(cursor, payload.vehicle_plate, slot["slot_type"],
+                                                slot["hourly_rate"], now, expected_exit_at)
+            cursor.execute("SELECT user_id FROM vehicles WHERE plate_key = %s", (key,))
+            owner = cursor.fetchone()
+            record_payment(cursor, tran_id=new_tran_id("walkin", session_id),
+                           user_id=owner["user_id"] if owner else None,
+                           kind="walkin", ref_id=session_id, amount=upfront_fee,
+                           method="Cash", gateway="cash", status="paid", recorded_by=att["id"])
         db.commit()
         return {"session": {"id": session_id, "slot_id": slot["id"], "slot_code": slot["code"],
                             "vehicle_plate": payload.vehicle_plate,
                             "booking_id": booking["id"] if booking else None,
                             "walk_in": booking is None, "entry_at": as_utc(now),
                             "gate": att["gate_name"],
+                            "upfront_fee": float(upfront_fee) if upfront_fee is not None else None,
+                            "currency": "BDT",
                             "booking_end": as_utc(booking["end_at"]) if booking else as_utc(expected_exit_at),
                             "expected_exit_at": as_utc(expected_exit_at)}}
     except Exception:

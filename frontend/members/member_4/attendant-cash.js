@@ -1,7 +1,7 @@
-/* Member 4 (Module 4 F4): cash payments at the exit gate.
+/* Member 4 (Module 4 F4): walk-in cash at entry and remaining payment at exit.
    Adds a "Cash at exit" panel to the attendant's Entry & Exit page, using the
    page's own styles. Lists vehicles that left in the last 24 hours and still
-   owe a walk-in fee or an overstay fine, with a "Cash received" button. */
+   owe a walk-in balance or an overstay fine, with a "Cash received" button. */
 (() => {
   "use strict";
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({
@@ -17,11 +17,11 @@
   panel.className = "panel entry-panel";
   panel.innerHTML = `
     <h2>Cash at exit</h2>
-    <p class="muted small">Vehicles that left in the last 24 hours and still owe money (walk-in fee or overstay fine).
+    <p class="muted small">Vehicles that left in the last 24 hours and still owe money (remaining walk-in balance or overstay fine).
       Take the cash, then press <strong>Cash received</strong>.</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Vehicle</th><th>Slot ID</th><th>Left</th><th>Walk-in fee</th><th>Fine</th><th>Total</th><th></th></tr></thead>
+        <thead><tr><th>Vehicle</th><th>Slot ID</th><th>Left</th><th>Walk-in balance</th><th>Fine</th><th>Total</th><th></th></tr></thead>
         <tbody id="m4-cash-rows"></tbody>
       </table>
       <p class="empty" id="m4-cash-empty">Loading…</p>

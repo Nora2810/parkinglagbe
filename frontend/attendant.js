@@ -27,6 +27,9 @@
   let data = null;
   let toastTimer = null;
   let logMounted = false;
+  let walkinQuote = null;
+  let quoteRequest = 0;
+  let quoteDelay = null;
 
   function currentView() {
     const view = location.hash.slice(1);
@@ -182,6 +185,7 @@
       : `<option value="">No upcoming app bookings</option>`;
     if (arrivals.some((a) => String(a.id) === chosenBooking)) bookingSelect.value = chosenBooking;
     syncEntryMode();
+    refreshWalkinQuote();
     if (!canEnter) $("entry-error").textContent = blocked("entry");
     else if ($("entry-error").textContent === blocked("entry")) $("entry-error").textContent = "";
 
@@ -264,12 +268,46 @@
     const walkIn = $("entry-mode").value === "walk_in";
     $("entry-booking-field").hidden = walkIn;
     $("entry-slot-field").hidden = !walkIn;
-    $("entry-duration-field").hidden = !walkIn;
+    $("walkin-details-row").hidden = !walkIn;
+    $("entry-payment-field").hidden = !walkIn;
     const canEnter = Boolean(data?.gate?.can_enter);
-    const hasTarget = walkIn
-      ? data?.slots.some((slot) => slot.state === "free")
-      : data?.arrivals.length > 0;
-    $("entry-save").disabled = !canEnter || !hasTarget;
+    const chosenSlot = data?.slots.find((slot) => String(slot.id) === $("entry-slot").value && slot.state === "free");
+    const hasTarget = walkIn ? Boolean(chosenSlot) : data?.arrivals.length > 0;
+    const paidAtEntry = !walkIn || $("entry-payment-received").checked;
+    $("entry-save").disabled = !canEnter || !hasTarget || (walkIn && (!walkinQuote || !paidAtEntry));
+  }
+
+  async function refreshWalkinQuote() {
+    const requestId = ++quoteRequest;
+    const walkIn = $("entry-mode").value === "walk_in";
+    const slotId = $("entry-slot").value;
+    if (!walkIn || !slotId) {
+      walkinQuote = null;
+      $("entry-payment-received").checked = false;
+      $("entry-fee-total").value = "Choose a slot";
+      syncEntryMode();
+      return;
+    }
+    walkinQuote = null;
+    $("entry-payment-received").checked = false;
+    $("entry-fee-total").value = "Calculating…";
+    syncEntryMode();
+    const params = new URLSearchParams({
+      slot_id: slotId,
+      expected_duration_minutes: $("entry-duration").value,
+    });
+    const plate = $("entry-plate").value.trim();
+    if (plate) params.set("vehicle_plate", plate);
+    try {
+      const quote = await api(`/api/v1/attendant/walk-in-quote?${params}`);
+      if (requestId !== quoteRequest) return;
+      walkinQuote = quote;
+      $("entry-fee-total").value = `${quote.currency} ${Number(quote.amount).toFixed(2)}`;
+    } catch (error) {
+      if (requestId !== quoteRequest) return;
+      $("entry-fee-total").value = error.message;
+    }
+    syncEntryMode();
   }
 
   $("entry-form").addEventListener("submit", async (e) => {
@@ -282,6 +320,8 @@
     const plate = $("entry-plate").value.trim();
     if (entryType === "booking" && !selectedBooking) { error.textContent = "Choose an app booking."; $("entry-booking").focus(); return; }
     if (entryType === "walk_in" && !slotId) { error.textContent = "Choose a free slot for the walk-in."; $("entry-slot").focus(); return; }
+    if (entryType === "walk_in" && !walkinQuote) { error.textContent = "Wait for the walk-in fee to load."; return; }
+    if (entryType === "walk_in" && !$("entry-payment-received").checked) { error.textContent = "Collect the displayed cash fee before recording entry."; $("entry-payment-received").focus(); return; }
     if (plate.replace(/[^A-Za-z0-9]/g, "").length < 2) { error.textContent = "Enter the vehicle's plate number."; $("entry-plate").focus(); return; }
     const button = $("entry-save");
     button.disabled = true;
@@ -291,12 +331,14 @@
           slot_id: slotId, vehicle_plate: plate, entry_type: entryType,
           booking_id: entryType === "booking" ? selectedBooking.id : null,
           expected_duration_minutes: entryType === "walk_in" ? Number($("entry-duration").value) : null,
+          entry_payment_received: entryType === "walk_in" && $("entry-payment-received").checked,
         }),
       });
-      toast(`${session.vehicle_plate} entered slot ${session.slot_code} at ${session.gate}${session.walk_in ? " (walk-in)" : ` · booking #${session.booking_id}`}.`);
+      toast(`${session.vehicle_plate} entered slot ${session.slot_code} at ${session.gate}${session.walk_in ? ` · ${session.currency} ${Number(session.upfront_fee).toFixed(2)} collected` : ` · booking #${session.booking_id}`}.`);
       $("entry-plate").value = "";
       $("entry-slot").value = "";
       $("entry-booking").value = "";
+      $("entry-payment-received").checked = false;
       await load();
     } catch (err) {
       error.textContent = err.message;
@@ -308,7 +350,15 @@
   $("entry-mode").addEventListener("change", () => {
     syncEntryMode();
     $("entry-error").textContent = "";
+    refreshWalkinQuote();
   });
+  $("entry-slot").addEventListener("change", refreshWalkinQuote);
+  $("entry-duration").addEventListener("change", refreshWalkinQuote);
+  $("entry-plate").addEventListener("input", () => {
+    clearTimeout(quoteDelay);
+    quoteDelay = setTimeout(refreshWalkinQuote, 300);
+  });
+  $("entry-payment-received").addEventListener("change", syncEntryMode);
   $("entry-booking").addEventListener("change", () => {
     const booking = data.arrivals.find((item) => item.id === Number($("entry-booking").value));
     if (booking) $("entry-plate").value = booking.vehicle_plate;

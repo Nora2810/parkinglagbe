@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="members/member_2/host-slots.css?v=3">
   <link rel="stylesheet" href="members/member_2/host-dashboard.css?v=2">
   <link rel="stylesheet" href="core/gate-log.css?v=1">
-  <link rel="stylesheet" href="attendant.css?v=5">
+  <link rel="stylesheet" href="attendant.css?v=6">
   <link rel="stylesheet" href="core/ui.css?v=1">
 </head>
 <body>
@@ -94,19 +94,28 @@
             </div>
             <button class="btn btn-primary btn-lg" id="entry-save" type="submit">Record entry</button>
           </div>
-          <div class="field entry-duration-field" id="entry-duration-field" hidden>
-            <label class="lbl" for="entry-duration">EXPECTED WALK-IN STAY</label>
-            <select class="input" id="entry-duration">
-              <option value="30">30 minutes</option>
-              <option value="60" selected>1 hour</option>
-              <option value="120">2 hours</option>
-              <option value="240">4 hours</option>
-              <option value="480">8 hours</option>
-              <option value="720">12 hours</option>
-            </select>
+          <div class="walkin-details-row" id="walkin-details-row" hidden>
+            <div class="field">
+              <label class="lbl" for="entry-duration">EXPECTED WALK-IN STAY</label>
+              <select class="input" id="entry-duration">
+                <option value="30">30 minutes</option>
+                <option value="60" selected>1 hour</option>
+                <option value="120">2 hours</option>
+                <option value="240">4 hours</option>
+                <option value="480">8 hours</option>
+                <option value="720">12 hours</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="lbl" for="entry-fee-total">TOTAL TO COLLECT AT ENTRY</label>
+              <input class="input entry-fee-display" id="entry-fee-total" value="Choose a slot" readonly>
+            </div>
+          </div>
+          <div class="walkin-payment-confirmation" id="entry-payment-field" hidden>
+            <label><input type="checkbox" id="entry-payment-received"> Cash collected at entry</label>
           </div>
           <p class="err" id="entry-error" role="alert"></p>
-          <p class="muted small">App bookings are matched against the database. Walk-ins need a free slot and an expected stay duration.</p>
+          <p class="muted small">App bookings are matched against the database. For walk-ins, collect the estimated cash fee at entry; extra time is settled at exit.</p>
         </form>
 
         <form class="panel entry-panel" id="exit-form" novalidate>
@@ -173,7 +182,7 @@
 
   <script src="core/api.js"></script>
   <script src="core/gate-log.js?v=1"></script>
-  <script src="attendant.js?v=4"></script>
-  <script src="members/member_4/attendant-cash.js?v=1"></script>
+  <script src="attendant.js?v=5"></script>
+  <script src="members/member_4/attendant-cash.js?v=2"></script>
 </body>
 </html>

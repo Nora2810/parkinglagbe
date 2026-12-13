@@ -203,7 +203,7 @@ The driver availability dashboard marks active sessions and bookings happening n
 
 Pending bookings have a five-minute payment window measured from the booking creation time. The app shows the countdown, expires unpaid bookings automatically, and opens a selected pending booking's payment step from **My Bookings**. When the scheduled end time passes, a confirmed booking is marked **completed**, whether or not an attendant recorded arrival. Payments are confirmed in place when using the simulated payment path; configured gateway payments still require provider verification.
 
-My Bookings shows **Checked in** while an attendee has an active parking session for that booking, and refreshes the status while the page stays open.
+My Bookings shows **Checked in** while an attendee has an active parking session for that booking, and refreshes the status while the page stays open. Attendants collect the estimated walk-in fee in cash at entry; if actual parking costs more, only the remaining balance is due at exit.
 
 The panel can upload a plate photo to the backend endpoint, which sends it to Plate Recognizer Snapshot Cloud and returns the recognized plate for staff review. This is an external API and the photo is sent to the provider. Bengali-script plates are not reliably recognized by the current provider/integration; attendants need to correct the plate in English or enter it manually. Keep the provider token in the ignored `backend/.env` file:
 

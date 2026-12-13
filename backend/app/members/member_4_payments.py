@@ -22,10 +22,13 @@ SSLCommerz (called by the gateway, not by our pages)
     amount, currency, tran_id) before anything is marked paid, so a forged
     form post cannot confirm a booking.
 
-Attendant (cash at the exit gate)
+Attendant (walk-in cash at entry; remaining balance and fines at exit)
     GET  /api/v1/payments/attendant/dues        vehicles that left in the last 24 hours and
-                                                still owe money: unpaid fines, walk-in fees
+                                                still owe money: remaining walk-in balance, fines
     POST /api/v1/payments/attendant/cash/{session_id}   record the cash received
+
+Walk-ins pay their estimated fee in cash at entry. If actual parking costs more than the
+upfront amount, only the remaining balance is due at exit.
 
 shurjoPay (called by the gateway)
     GET/POST /api/v1/payments/shurjopay/return  customer comes back (?order_id=<shurjoPay id>);
@@ -682,19 +685,27 @@ def one_payment(tran_id: str, user: CurrentDriver) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Attendant: cash at the exit gate
+# Attendant: walk-in payment at entry and cash at the exit gate
 # ---------------------------------------------------------------------------
 
 
-def _walkin_fee(cursor, session: dict) -> Decimal:
-    """Walk-ins pay at the gate: hourly rate x started hours."""
-    cursor.execute("SELECT vehicle_type FROM vehicles WHERE plate_key = %s LIMIT 1", (session["pkey"],))
+def walkin_fee_for_window(cursor, vehicle_plate: str, slot_type: str, slot_rate,
+                          start_at: datetime, end_at: datetime) -> Decimal:
+    """Estimate a walk-in fee for a chosen duration or calculate its final fee at exit."""
+    cursor.execute("SELECT vehicle_type FROM vehicles WHERE plate_key = %s LIMIT 1",
+                   (plate_key(vehicle_plate),))
     vehicle = cursor.fetchone()
-    vehicle_type = vehicle["vehicle_type"] if vehicle else session["slot_type"]
-    rate = (lookup_rate(cursor, vehicle_type, session["slot_type"])
-            or (Decimal(session["slot_rate"]) if session["slot_rate"] is not None else None)
-            or Decimal(DEFAULT_RATES.get(session["slot_type"], 50)))
-    return money(money(rate) * billed_hours(session["entry_at"], session["exit_at"]))
+    vehicle_type = vehicle["vehicle_type"] if vehicle else slot_type
+    rate = (lookup_rate(cursor, vehicle_type, slot_type)
+            or (Decimal(slot_rate) if slot_rate is not None else None)
+            or Decimal(DEFAULT_RATES.get(slot_type, 50)))
+    return money(money(rate) * billed_hours(start_at, end_at))
+
+
+def _walkin_fee(cursor, session: dict) -> Decimal:
+    """Final walk-in fee based on actual time parked."""
+    return walkin_fee_for_window(cursor, session["vehicle_plate"], session["slot_type"],
+                                 session["slot_rate"], session["entry_at"], session["exit_at"])
 
 
 def _dues(cursor, host_id: int, session_id: int | None = None) -> list[dict]:
@@ -702,8 +713,8 @@ def _dues(cursor, host_id: int, session_id: int | None = None) -> list[dict]:
         SELECT p.id, p.booking_id, p.vehicle_plate, p.entry_at, p.exit_at, {SESSION_PLATE_KEY} AS pkey,
                s.code AS slot_code, s.slot_type, s.hourly_rate AS slot_rate, {SESSION_DRIVER} AS driver_id,
                x.id AS fine_id, x.amount AS fine_amount, x.status AS fine_status,
-               (SELECT COUNT(*) FROM payments q WHERE q.kind = 'walkin' AND q.ref_id = p.id
-                  AND q.status = 'paid') AS walkin_paid
+               (SELECT COALESCE(SUM(q.amount),0) FROM payments q WHERE q.kind = 'walkin' AND q.ref_id = p.id
+                  AND q.status = 'paid') AS walkin_paid_amount
         FROM parking_sessions p JOIN slots s ON s.id = p.slot_id
         LEFT JOIN violations x ON x.session_id = p.id
         WHERE s.host_id = %s AND p.exit_at IS NOT NULL"""
@@ -717,7 +728,8 @@ def _dues(cursor, host_id: int, session_id: int | None = None) -> list[dict]:
     cursor.execute(sql + " ORDER BY p.exit_at DESC", tuple(params))
     out = []
     for r in list(cursor.fetchall()):
-        walkin = Decimal("0") if r["booking_id"] or r["walkin_paid"] else _walkin_fee(cursor, r)
+        walkin = (Decimal("0") if r["booking_id"] else
+                  max(Decimal("0"), _walkin_fee(cursor, r) - money(r["walkin_paid_amount"])))
         fine = money(r["fine_amount"]) if r["fine_status"] == "pending" else Decimal("0")
         if walkin + fine <= 0:
             continue
