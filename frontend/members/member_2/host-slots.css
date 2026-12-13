@@ -262,3 +262,12 @@ td .missing { color: #9aa79f; font-weight: 500; font-style: italic; }
   .gb-gate { flex-direction: column; }
   .gb-gate-actions { padding: 0 12px 12px; }
 }
+
+/* ---------- sidebar always fills the window ----------
+   A sticky sidebar scrolls away once the page grows past the shell (e.g. a long
+   "All my slots" list), leaving a white gap under it. Pinned to the window, it
+   stays full height and still. Narrow screens keep the top bar (above). */
+@media (min-width: 901px) {
+  .sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: 220px; height: auto; overflow-y: auto; z-index: 5; }
+  .shell > .main { grid-column: 2; }
+}
