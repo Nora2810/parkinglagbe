@@ -30,6 +30,7 @@
   let editingBookingId = null;
   let activeFilter = "all";
   let alternativesRequest = 0;
+  let refreshingExpiredBookings = false;
 
   function renderSummary() {
     const upcoming = bookings.filter(isUpcoming);
@@ -64,8 +65,13 @@
     list.innerHTML = visible.map((booking) => {
       const cancellable = canCancel(booking);
       const modifiable = canModify(booking);
-      const statusClass = booking.status === "confirmed" ? "is-confirmed"
-        : booking.status === "cancelled" ? "is-cancelled" : "";
+      const displayStatus = booking.checked_in ? "Checked in" : booking.status;
+      const statusClass = booking.checked_in ? "is-checked-in"
+        : booking.status === "confirmed" ? "is-confirmed"
+        : booking.status === "cancelled" ? "is-cancelled"
+          : booking.status === "completed" ? "is-completed" : "";
+      const payBy = booking.status === "pending" && booking.created_at
+        ? Date.parse(utcDate(booking.created_at)) + 5 * 60 * 1000 : null;
       return `<article class="booking-card" data-booking-id="${Number(booking.id)}">
         <div class="booking-card-main">
           <div class="booking-card-heading"><div><p class="booking-overline">BOOKING #${Number(booking.id)}</p><h2>${escapeHtml(booking.slot_code)}</h2></div></div>
@@ -76,23 +82,45 @@
           </div>
         </div>
         <aside class="booking-card-side">
-          <span class="booking-state ${statusClass}">${escapeHtml(booking.status)}</span>
-          ${(modifiable || cancellable) ? `<div class="booking-actions">
+          <span class="booking-state ${statusClass}">${escapeHtml(displayStatus)}</span>
+          ${(modifiable || cancellable || booking.status === "pending") ? `<div class="booking-actions">
+          ${booking.status === "pending" ? '<button class="book-button" type="button" data-action="pay">Pay now</button>' : ""}
           ${modifiable ? '<button class="secondary-button" type="button" data-action="edit">Change time</button>' : ""}
           ${cancellable ? '<button class="cancel-button" type="button" data-action="cancel">Cancel booking</button>' : ""}
           </div>` : '<span class="booking-readonly">No changes available</span>'}
+          ${payBy != null ? `<p class="booking-note payment-countdown" data-payment-deadline="${payBy}">Pay within 5:00 or this booking will be cancelled.</p>` : ""}
           ${booking.status === "confirmed" && cancellable ? '<p class="booking-note">Confirmed bookings cannot be edited.</p>' : ""}
           ${modifiable ? '<p class="booking-note">You can change the time or parking slot.</p>' : ""}
         </aside>
       </article>`;
     }).join("");
+    updatePendingTimers();
   }
 
-  async function loadBookings() {
+  function updatePendingTimers() {
+    let needsRefresh = false;
+    document.querySelectorAll("[data-payment-deadline]").forEach((node) => {
+      const seconds = Math.max(0, Math.ceil((Number(node.dataset.paymentDeadline) - Date.now()) / 1000));
+      if (seconds === 0) {
+        node.textContent = "Payment deadline passed. Updating booking status…";
+        needsRefresh = true;
+      } else {
+        node.textContent = `Pay within ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} or this booking will be cancelled.`;
+      }
+    });
+    if (needsRefresh && !refreshingExpiredBookings) {
+      refreshingExpiredBookings = true;
+      loadBookings().finally(() => { refreshingExpiredBookings = false; });
+    }
+  }
+
+  async function loadBookings(silent = false) {
     const refresh = el("refresh-bookings");
-    refresh.disabled = true;
-    el("bookings-message").textContent = "";
-    el("booking-list").innerHTML = '<p class="booking-empty">Loading your bookings…</p>';
+    if (!silent) {
+      refresh.disabled = true;
+      el("bookings-message").textContent = "";
+      el("booking-list").innerHTML = '<p class="booking-empty">Loading your bookings…</p>';
+    }
     try {
       const response = await api.request("/api/v1/bookings/mine", { cache: "no-store" });
       const result = await response.json();
@@ -101,11 +129,13 @@
       renderSummary();
       renderBookings();
     } catch (error) {
-      el("booking-list").innerHTML = '<p class="booking-empty">Could not load your bookings.</p>';
-      el("bookings-message").textContent = typeof error.message === "string"
-        ? error.message : "Refresh the page and try again.";
+      if (!silent) {
+        el("booking-list").innerHTML = '<p class="booking-empty">Could not load your bookings.</p>';
+        el("bookings-message").textContent = typeof error.message === "string"
+          ? error.message : "Refresh the page and try again.";
+      }
     } finally {
-      refresh.disabled = false;
+      if (!silent) refresh.disabled = false;
     }
   }
 
@@ -216,12 +246,17 @@
     }
   }
 
+  function payBooking(booking) {
+    window.location.assign(`../member_1/prebook.html?pay=${encodeURIComponent(booking.id)}`);
+  }
+
   el("booking-list").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action]");
     if (!button) return;
     const card = button.closest("[data-booking-id]");
     const booking = bookings.find((item) => String(item.id) === card?.dataset.bookingId);
     if (!booking) return;
+    if (button.dataset.action === "pay") payBooking(booking);
     if (button.dataset.action === "edit") openEditDialog(booking);
     if (button.dataset.action === "cancel") cancelBooking(booking);
   });
@@ -248,6 +283,10 @@
     renderBookings();
   });
   el("close-edit").addEventListener("click", () => el("edit-dialog").close());
-  el("refresh-bookings").addEventListener("click", loadBookings);
+  el("refresh-bookings").addEventListener("click", () => loadBookings());
+  setInterval(updatePendingTimers, 1000);
+  setInterval(() => {
+    if (document.visibilityState === "visible" && !refreshingExpiredBookings) loadBookings(true);
+  }, 15000);
   loadBookings();
 })();

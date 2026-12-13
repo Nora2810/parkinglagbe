@@ -33,6 +33,8 @@
 .booking-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 220px); align-items: stretch; gap: 22px; padding: 20px 22px; border: 1px solid #e2e2d8; border-left: 4px solid #d9ff5a; border-radius: 14px; background: #fff; box-shadow: 0 3px 12px rgb(20 40 31 / 4%); }
 .booking-card:has(.booking-state.is-confirmed) { border-left-color: #1f7a4d; }
 .booking-card:has(.booking-state.is-cancelled) { border-left-color: #c0392b; }
+.booking-card:has(.booking-state.is-completed) { border-left-color: #87958e; }
+.booking-card:has(.booking-state.is-checked-in) { border-left-color: #13785e; }
 .booking-card h2 { margin: 0; color: #14281f; font-size: 18px; }
 .booking-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .booking-overline { margin: 0 0 4px; color: #4d5f55; font: 700 9px "JetBrains Mono", monospace; letter-spacing: .08em; }
@@ -47,6 +49,8 @@
 .booking-state { display: inline-flex; align-items: center; min-height: 24px; padding: 4px 10px; border-radius: 14px; background: #f6ead9; color: #745420; font-size: 10px; font-weight: 800; text-transform: uppercase; }
 .booking-state.is-confirmed { background: #e6f7b8; color: #14281f; }
 .booking-state.is-cancelled { background: #fdecea; color: #9d352b; }
+.booking-state.is-completed { background: #e8edf0; color: #42534b; }
+.booking-state.is-checked-in { background: #d9f3e8; color: #126447; }
 .booking-card-side { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; padding-left: 18px; border-left: 1px solid #e2e2d8; }
 .booking-card-side .booking-state { align-self: flex-start; }
 .booking-actions { display: flex; flex-direction: column; gap: 8px; }
@@ -56,6 +60,7 @@
 .cancel-button:hover { background: #fff2f0; }
 .booking-actions button:disabled, .book-button:disabled { cursor: wait; opacity: .55; }
 .booking-note { margin: 0; color: #4d5f55; font-size: 11px; line-height: 1.5; }
+.payment-countdown { color: #8a5b00; font-weight: 700; }
 .booking-empty { padding: 28px; border: 1px dashed #cbd4cc; border-radius: 14px; color: #4d5f55; text-align: center; }
 .edit-dialog { width: min(100% - 32px, 480px); padding: 26px; border: 1px solid #e2e2d8; border-radius: 18px; color: #14281f; box-shadow: 0 20px 60px rgb(20 40 31 / 24%); }
 .edit-dialog::backdrop { background: rgb(20 40 31 / 48%); }

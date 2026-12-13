@@ -417,15 +417,14 @@ EXPIRED_MESSAGE = ("You did not pay within 5 minutes, so this booking was cancel
 
 
 def expire_unpaid_prebookings(cursor) -> int:
-    """Cancel pre-bookings that were not paid within PAYMENT_WINDOW; returns how many.
-
-    Bookings made by other features (no prebooking_details row) are not touched.
-    """
+    """Cancel unpaid holds after five minutes and complete confirmed bookings after their end."""
     now = utcnow()
-    cursor.execute("""UPDATE bookings b JOIN prebooking_details d ON d.booking_id = b.id
+    cursor.execute("""UPDATE bookings SET status = 'completed', updated_at = %s
+                      WHERE status = 'confirmed' AND end_at <= %s""", (now, now))
+    cursor.execute("""UPDATE bookings b LEFT JOIN prebooking_details d ON d.booking_id = b.id
                       SET b.status = 'cancelled', b.updated_at = %s
-                      WHERE b.status = 'pending' AND d.payment_status = 'unpaid'
-                        AND d.created_at <= %s""", (now, now - PAYMENT_WINDOW))
+                      WHERE b.status = 'pending' AND COALESCE(d.payment_status, 'unpaid') = 'unpaid'
+                        AND b.created_at <= %s""", (now, now - PAYMENT_WINDOW))
     return cursor.rowcount
 
 
@@ -442,7 +441,7 @@ def _expire_now() -> int:
 
 
 async def prebooking_expiry_loop(interval: float = EXPIRY_CHECK_SECONDS) -> None:
-    """Background task (started in main.py): frees slots held by unpaid pre-bookings."""
+    """Background task: expires unpaid pending bookings and completes ended confirmed bookings."""
     while True:
         try:
             count = await asyncio.to_thread(_expire_now)
@@ -469,7 +468,7 @@ VIEW_SELECT = """
            d.booking_id AS has_details, d.vehicle_type AS d_vehicle_type,
            d.slot_type AS d_slot_type, d.hourly_rate, d.billed_hours, d.amount,
            d.payment_status, d.payment_method, d.transaction_ref, d.paid_at,
-           d.created_at AS reserved_at,
+           b.created_at AS reserved_at,
            /* Member 2 (Humaira)'s part: voucher used on the booking */
            bv.code AS voucher_code, bv.original_amount AS voucher_original,
            bv.discount_amount AS voucher_discount
@@ -509,8 +508,8 @@ def _view(cursor, row: dict, user_id: int) -> PrebookingOut:
                "currency": CURRENCY}
     else:
         fee = _legacy_fee(cursor, row, user_id)
-    waiting = (row["status"] == "pending" and row["has_details"] is not None
-               and row["payment_status"] == "unpaid")
+    waiting = (row["status"] == "pending"
+               and (row["payment_status"] is None or row["payment_status"] == "unpaid"))
     return PrebookingOut(
         id=row["id"], status=row["status"], vehicle_plate=row["vehicle_plate"],
         slot_id=row["slot_id"], slot_code=row["slot_code"], area_name=row["area_name"],
@@ -654,7 +653,7 @@ def pay_prebooking(booking_id: int, payload: PayRequest, user: CurrentDriver) ->
     try:
         cursor.execute("""
             SELECT b.id, b.slot_id, b.vehicle_plate, b.start_at, b.end_at, b.status,
-                   d.created_at AS reserved_at, d.payment_status
+                   b.created_at AS reserved_at, d.payment_status
             FROM bookings b JOIN booking_owners o ON o.booking_id = b.id
             LEFT JOIN prebooking_details d ON d.booking_id = b.id
             WHERE b.id = %s AND o.user_id = %s FOR UPDATE
@@ -664,7 +663,8 @@ def pay_prebooking(booking_id: int, payload: PayRequest, user: CurrentDriver) ->
             raise HTTPException(status_code=404, detail="Booking not found.")
         if booking["status"] == "confirmed":
             raise HTTPException(status_code=409, detail="This booking is already paid and confirmed.")
-        overdue = (booking["reserved_at"] is not None and booking["payment_status"] == "unpaid"
+        overdue = (booking["reserved_at"] is not None
+                   and booking["payment_status"] in (None, "unpaid")
                    and utcnow() >= payment_due_at(booking["reserved_at"]))
         if overdue:
             if booking["status"] == "pending":  # the background check has not run yet

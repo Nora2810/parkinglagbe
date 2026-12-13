@@ -183,7 +183,9 @@ def list_user_bookings(db, user_id: int) -> list[dict]:
     cursor = db.cursor(dictionary=True)
     try:
         cursor.execute("""SELECT b.id,b.slot_id,s.code AS slot_code,a.name AS area_name,
-                          b.vehicle_plate,b.start_at,b.end_at,b.status
+                          b.vehicle_plate,b.start_at,b.end_at,b.status,b.created_at,
+                          EXISTS (SELECT 1 FROM parking_sessions p
+                                  WHERE p.booking_id=b.id AND p.exit_at IS NULL) AS checked_in
                           FROM booking_owners o JOIN bookings b ON b.id=o.booking_id
                           JOIN slots s ON s.id=b.slot_id JOIN parking_areas a ON a.id=s.area_id
                           WHERE o.user_id=%s ORDER BY b.start_at DESC""", (user_id,))

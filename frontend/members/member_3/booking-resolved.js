@@ -122,7 +122,6 @@
      Member 2 (Humaira)'s part: the real fee of this booking and a working discount
      voucher box. The server checks the code (active, not expired, right
      vehicle type, this host's slot) and the discounted fee is what is charged.
-     Payment itself happens on the Pre-book page (Member 1 / Member 4).
      ------------------------------------------------------------------------ */
   const bookingId = data.booking?.id;
   const voucherInput = el("voucher-code");
@@ -133,6 +132,41 @@
   const say = (text, ok = false) => {
     voucherMessage.textContent = text;
     voucherMessage.classList.toggle("is-ok", ok);
+  };
+  const paymentMessage = el("payment-message");
+  const deadlineMessage = el("payment-deadline");
+  let deadlineAt = null;
+  let deadlineTimer = null;
+  let deadlineRefresh = false;
+  const formatCountdown = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+  const updateDeadline = () => {
+    if (deadlineAt == null) return;
+    const seconds = Math.max(0, Math.ceil((deadlineAt - Date.now()) / 1000));
+    deadlineMessage.hidden = false;
+    deadlineMessage.textContent = seconds > 0
+      ? `Pay within ${formatCountdown(seconds)} or this booking will be cancelled.`
+      : "Payment time expired. Updating booking status…";
+    if (seconds === 0 && !deadlineRefresh) {
+      deadlineRefresh = true;
+      voucherCall("GET").then(renderFee).then((booking) => {
+        if (booking.status === "cancelled") {
+          paymentMessage.textContent = "Payment time expired. This booking was cancelled.";
+          paymentMessage.classList.remove("is-ok");
+        }
+      }).catch((error) => { paymentMessage.textContent = error.message; });
+    }
+  };
+
+  const setDeadline = (booking) => {
+    if (deadlineTimer) clearInterval(deadlineTimer);
+    deadlineAt = null;
+    deadlineMessage.hidden = true;
+    deadlineRefresh = false;
+    if (booking.status !== "pending" || booking.payment_seconds_left == null) return;
+    deadlineAt = Date.now() + Math.max(0, Number(booking.payment_seconds_left)) * 1000;
+    updateDeadline();
+    deadlineTimer = setInterval(updateDeadline, 1000);
   };
 
   const voucherCall = async (method, body) => {
@@ -159,6 +193,20 @@
     const voucher = booking.voucher;
     const currency = fee?.currency || "BDT";
     const open = booking.status === "pending" && Boolean(fee);
+    const pendingBadge = document.querySelector(".pending-badge");
+    const confirmedBadge = document.querySelector(".confirmed-badge");
+    const completedBadge = document.querySelector(".completed-badge");
+    const cancelledBadge = document.querySelector(".cancelled-badge");
+    const statusArrow = document.querySelector(".status-arrow");
+    const verifiedCopy = document.querySelector(".verified-copy");
+    pendingBadge.hidden = booking.status !== "pending";
+    confirmedBadge.hidden = booking.status !== "confirmed";
+    completedBadge.hidden = booking.status !== "completed";
+    cancelledBadge.hidden = booking.status !== "cancelled";
+    statusArrow.hidden = booking.status !== "pending";
+    verifiedCopy.textContent = booking.status === "confirmed" ? "payment verified"
+      : booking.status === "completed" ? "scheduled end time passed"
+        : booking.status === "cancelled" ? "payment deadline passed" : "after payment is verified";
     el("fee-rate").textContent = fee ? `${money(fee.hourly_rate, currency)} / hour` : "Set by host";
     el("fee-subtotal").textContent = fee
       ? `${money(voucher ? voucher.original_amount : fee.amount, currency)} (${fee.billed_hours} h billed)`
@@ -175,13 +223,24 @@
     if (booking.status === "confirmed") {
       payButton.disabled = true;
       payButton.textContent = booking.payment?.method === "Voucher" ? "Paid in full by the voucher" : "Paid";
+      el("success-title").textContent = "Booking confirmed";
+      el("success-description").textContent = "Payment received. Your parking booking is confirmed.";
     } else if (booking.status !== "pending") {
       payButton.disabled = true;
       payButton.textContent = `Booking ${booking.status}`;
+      if (booking.status === "completed") {
+        el("success-title").textContent = "Booking completed";
+        el("success-description").textContent = "The scheduled end time has passed.";
+      } else if (booking.status === "cancelled") {
+        el("success-title").textContent = "Booking cancelled";
+        el("success-description").textContent = "The payment deadline passed before payment was confirmed.";
+      }
     } else {
       payButton.disabled = !fee;
       payButton.textContent = fee ? `Pay ${money(fee.amount, currency)}` : "Payment unavailable";
     }
+    setDeadline(booking);
+    return booking;
   };
 
   const voucherAction = async () => {
@@ -207,8 +266,43 @@
     voucherInput.addEventListener("keydown", (event) => {
       if (event.key === "Enter") { event.preventDefault(); if (!voucherButton.disabled) voucherAction(); }
     });
-    payButton.addEventListener("click", () => {
-      window.location.href = `../member_1/prebook.html?pay=${encodeURIComponent(bookingId)}`;
+    payButton.addEventListener("click", async () => {
+      payButton.disabled = true;
+      paymentMessage.textContent = "";
+      paymentMessage.classList.remove("is-ok");
+      try {
+        const startResponse = await window.ParkingLagbeAPI.request("/api/v1/payments/start", {
+          method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "booking", ref_id: Number(bookingId), method: "Card" }),
+        });
+        const start = await startResponse.json().catch(() => ({}));
+        if (!startResponse.ok) {
+          const detail = start.detail;
+          const error = new Error(typeof detail === "string" ? detail : "Could not start the payment.");
+          error.status = startResponse.status;
+          throw error;
+        }
+        if (start.gateway_url) { window.location.assign(start.gateway_url); return; }
+        const response = await window.ParkingLagbeAPI.request(`/api/v1/prebook/${encodeURIComponent(bookingId)}/pay`, {
+          method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ method: "Card" }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const detail = result.detail;
+          const error = new Error(typeof detail === "string" ? detail : "Could not complete the payment.");
+          error.status = response.status;
+          throw error;
+        }
+        renderFee(result);
+        paymentMessage.textContent = result.status === "confirmed"
+          ? `Payment received. Booking #${result.id} is confirmed.` : `Booking status: ${result.status}.`;
+        paymentMessage.classList.toggle("is-ok", result.status === "confirmed");
+      } catch (error) {
+        paymentMessage.textContent = error.message || "Could not complete the payment.";
+        if (error.status === 409) voucherCall("GET").then(renderFee).catch(() => {});
+        else payButton.disabled = false;
+      }
     });
     voucherCall("GET").then(renderFee).catch((error) => say(error.message));
   }

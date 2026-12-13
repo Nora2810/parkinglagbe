@@ -345,9 +345,14 @@ def dashboard(user: CurrentDriver,
 @router.get("/bookings/mine", tags=["bookings"])
 def my_bookings(user: CurrentDriver) -> dict:
     db = get_db()
+    cursor = db.cursor()
     try:
+        from backend.app.members.member_1 import expire_unpaid_prebookings
+        expire_unpaid_prebookings(cursor)
+        db.commit()
         return {"bookings": list_user_bookings(db, user["id"])}
     finally:
+        cursor.close()
         db.close()
 
 

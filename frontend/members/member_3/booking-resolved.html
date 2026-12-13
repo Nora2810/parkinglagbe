@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../core/main.css">
-  <link rel="stylesheet" href="booking-resolved.css?v=2">
+  <link rel="stylesheet" href="booking-resolved.css?v=3">
   <link rel="stylesheet" href="../member_2/driver-nav.css?v=1">
 </head>
 <body class="resolved-page">
@@ -79,9 +79,11 @@
         </div>
         <div class="fee-total"><span>Estimated total</span><strong id="fee-total-amount">—</strong></div>
         <button class="pay-button" id="pay-button" type="button" disabled title="Payment becomes available after host rates and the payment gateway are connected">Payment setup pending</button>
-        <div class="payment-status" aria-label="Pending payment, confirmed after payment is verified">
-          <span class="pending-badge">PENDING</span><span class="status-arrow">→</span><span class="confirmed-badge">CONFIRMED</span><span class="verified-copy">after payment is verified</span>
+        <div class="payment-status" id="payment-status" aria-live="polite">
+          <span class="pending-badge">PENDING</span><span class="status-arrow">→</span><span class="confirmed-badge" hidden>CONFIRMED</span><span class="completed-badge" hidden>COMPLETED</span><span class="cancelled-badge" hidden>CANCELLED</span><span class="verified-copy">after payment is verified</span>
         </div>
+        <p class="payment-deadline" id="payment-deadline" role="status" hidden></p>
+        <p class="payment-message" id="payment-message" role="status"></p>
         <a class="availability-link" href="availability.html">← Back to live availability</a>
       </aside>
     </div>
@@ -91,6 +93,6 @@
   <!-- Member 2 (Humaira)'s part: the green driver sidebar, same on every driver page -->
   <script src="../member_2/driver-nav.js?v=2"></script>
   <script src="../../core/account.js"></script>
-  <script src="booking-resolved.js?v=2"></script>
+  <script src="booking-resolved.js?v=3"></script>
 </body>
 </html>

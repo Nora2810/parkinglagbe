@@ -6,7 +6,7 @@
 .entry-panel h2 { margin-bottom: 12px; }
 .entry-row { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.4fr) auto; gap: 12px; align-items: start; }
 .entry-row .field { margin-bottom: 0; }
-.entry-row .btn-lg { height: 42px; align-self: end; }
+.entry-row .btn-lg { height: 42px; align-self: start; margin-top: 22px; }
 .plate-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .plate-tools .btn { flex: none; }
 .plate-tools .small { min-width: 0; overflow-wrap: anywhere; }
@@ -45,6 +45,7 @@ select.input { appearance: auto; }
 
 @media (max-width: 900px) {
   .entry-row, .exit-row { grid-template-columns: 1fr; }
+  .entry-row .btn-lg { margin-top: 0; }
 }
 
 /* Which gate this attendant works at (Module 3 F1). */
