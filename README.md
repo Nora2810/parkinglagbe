@@ -119,6 +119,7 @@ After you sign in, the home page shows the links for your role.
 | `/members/member_2/auto-assign.html`              | Driver | M2 F2: Auto-assign the nearest slot      |
 | `/members/member_3/availability.html`             | Driver | M1 F3: Live availability, plus booking   |
 | `/members/member_3/booking-conflict.html`         | Driver | M2 F3: Booking conflict and alternatives |
+| `/members/member_3/booking-presets.html`         | Driver | Save and manage repeat booking details by vehicle, area, and usual times |
 | `/members/member_4/vehicle-history.html`          | Driver | M1 F4: Vehicle parking history (timeline + date filter) |
 | `/members/member_4/reviews.html`                  | Driver, Host | M2 F4: Ratings and reviews |
 | `/members/member_4/support.html`                  | Driver, Host, Admin | M2 F4: Support tickets |
@@ -145,6 +146,7 @@ After you sign in, the home page shows the links for your role.
 | `POST /api/v1/auto-assign/preview` · `/book`                      | Driver | M2 F2: nearest free slot / book it |
 | `GET /api/v1/availability/dashboard`                              | Driver | M1 F3: live availability |
 | `POST /api/v1/bookings` · `PUT /api/v1/bookings/{id}` · `GET /api/v1/bookings/mine` | Driver | M2 F3: booking with conflict check |
+| `GET/POST /api/v1/booking-presets` · `PUT/DELETE /api/v1/booking-presets/{id}` | Driver | Member 3: saved booking preset CRUD |
 | `POST /api/v1/attendant/recognize-plate` (multipart image) | Attendant | M3 F3: Plate Recognizer scan for gate entry/exit; requires a server-side token |
 | `GET /api/v1/history/vehicles` · `GET /api/v1/history/vehicles/{id}?date_from=&date_to=` | Driver | M1 F4: vehicle parking history |
 | `GET /api/v1/reviews/mine` · `POST /api/v1/reviews` · `PUT /api/v1/reviews/{id}` · `GET /api/v1/reviews/slots` | Driver, Host | M2 F4: ratings and reviews |
@@ -204,6 +206,8 @@ The driver availability dashboard marks active sessions and bookings happening n
 Pending bookings have a five-minute payment window measured from the booking creation time. The app shows the countdown, expires unpaid bookings automatically, and opens a selected pending booking's payment step from **My Bookings**. When the scheduled end time passes, a confirmed booking is marked **completed**, whether or not an attendant recorded arrival. Payments are confirmed in place when using the simulated payment path; configured gateway payments still require provider verification.
 
 My Bookings shows **Checked in** while an attendee has an active parking session for that booking, and refreshes the status while the page stays open. Attendants collect the estimated walk-in fee in cash at entry; if actual parking costs more, only the remaining balance is due at exit.
+
+Drivers can save repeat-trip presets containing an approved vehicle, parking area, and usual start/end times. The driver dashboard links to a presets page with create, list, edit, and delete actions. **Book again** opens the existing pre-booking page with the saved details filled in; the driver chooses an available slot and submits the usual booking, with the normal availability and conflict checks.
 
 ### Current gate-flow integration notes
 

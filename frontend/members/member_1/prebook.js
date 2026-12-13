@@ -146,6 +146,12 @@
     $("find").disabled = state.vehicles.length === 0;
   }
 
+  async function loadAreas() {
+    const data = await api("/api/v1/availability/dashboard");
+    $("area").innerHTML = `<option value="">Any area</option>${data.areas.map((area) =>
+      `<option value="${area.id}">${esc(area.name)}</option>`).join("")}`;
+  }
+
   function buildWindow() {
     const date = $("date").value;
     const start = new Date(`${date}T${$("start").value}`);
@@ -273,6 +279,7 @@
 
   async function findSlots(body) {
     const params = new URLSearchParams({ vehicle_id: body.vehicle_id, start_at: body.start_at, end_at: body.end_at });
+    if ($("area").value) params.set("area_id", $("area").value);
     const data = await api(`/api/v1/prebook/slots?${params}`);
     state.window = body;
     state.slots = data.slots;
@@ -441,7 +448,33 @@
     defaultWindow();
     try {
       await loadVehicles();
+      await loadAreas();
       await loadMine();
+      const query = new URLSearchParams(location.search);
+      if (query.has("vehicle_id") && query.has("area_id") && query.has("start_time") && query.has("end_time")) {
+        const vehicleId = String(Number(query.get("vehicle_id")));
+        const areaId = String(Number(query.get("area_id")));
+        if (state.vehicles.some((vehicle) => String(vehicle.id) === vehicleId)
+            && [...$("area").options].some((option) => option.value === areaId)) {
+          $("vehicle").value = vehicleId;
+          $("area").value = areaId;
+          const startTime = query.get("start_time");
+          const endTime = query.get("end_time");
+          if (/^\d{2}:\d{2}$/.test(startTime) && /^\d{2}:\d{2}$/.test(endTime)) {
+            const now = new Date();
+            const [hours, minutes] = startTime.split(":").map(Number);
+            const date = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes);
+            if (date <= now) date.setDate(date.getDate() + 1);
+            const pad = (value) => String(value).padStart(2, "0");
+            $("date").value = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+            $("date").min = $("date").value;
+            $("start").value = startTime;
+            $("end").value = endTime;
+            const areaName = $("area").selectedOptions[0]?.textContent || "your saved area";
+            message.textContent = `Preset loaded for ${areaName}. Find free slots to check availability.`;
+          }
+        }
+      }
       // Member 2 (Humaira)'s part: "Pay" on the Live availability / Auto-assign pages opens
       // prebook.html?pay=<booking id> straight at that booking's payment screen.
       const payId = Number(new URLSearchParams(location.search).get("pay"));

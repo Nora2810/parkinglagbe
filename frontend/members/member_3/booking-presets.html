@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Saved Booking Presets | ParkingLagbe?</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../driver.css">
+  <link rel="stylesheet" href="../../core/ui.css?v=1">
+  <link rel="stylesheet" href="booking-presets.css?v=1">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="../../driver.html"><span class="brand-mark" aria-hidden="true">P</span><span class="brand-name">ParkingLagbe?</span></a>
+      <nav class="nav" data-nav="driver" data-active="members/member_3/booking-presets.html" aria-label="Driver navigation"></nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main presets-main">
+      <header class="page-head">
+        <div><p class="eyebrow">REPEAT TRIPS</p><h1>Saved booking presets</h1></div>
+        <a class="btn" href="../../driver.html">Back to dashboard</a>
+      </header>
+      <p class="presets-lead">Save your usual vehicle, parking area, and hours. Each time, choose an available slot and confirm through the normal booking flow.</p>
+      <p class="presets-message" id="presets-message" role="status"></p>
+
+      <div class="presets-layout">
+        <section class="preset-form panel">
+          <div><p class="eyebrow" id="form-kicker">NEW SHORTCUT</p><h2 id="form-title">Create a preset</h2></div>
+          <form id="preset-form">
+            <label class="preset-field">Preset name<input id="preset-name" maxlength="80" required placeholder="Office weekdays"></label>
+            <label class="preset-field">Vehicle<select id="preset-vehicle" required></select></label>
+            <label class="preset-field">Parking area<select id="preset-area" required></select></label>
+            <div class="preset-time-row">
+              <label class="preset-field">Usual start<input id="preset-start" type="time" required></label>
+              <label class="preset-field">Usual end<input id="preset-end" type="time" required></label>
+            </div>
+            <div class="preset-actions">
+              <button class="btn btn-primary" id="save-preset" type="submit">Save preset</button>
+              <button class="btn" id="cancel-edit" type="button" hidden>Cancel edit</button>
+            </div>
+          </form>
+          <p class="preset-hint">A preset remembers the parking area, not a particular slot. Availability is checked again for every booking.</p>
+        </section>
+
+        <section class="preset-list-section">
+          <div class="preset-list-head"><div><p class="eyebrow">YOUR SHORTCUTS</p><h2>My presets</h2></div><span id="preset-count" class="muted"></span></div>
+          <div class="preset-list" id="preset-list" aria-live="polite"><p class="empty">Loading presets…</p></div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script src="../../core/api.js"></script>
+  <script src="../../core/nav.js"></script>
+  <script src="booking-presets.js?v=1"></script>
+</body>
+</html>

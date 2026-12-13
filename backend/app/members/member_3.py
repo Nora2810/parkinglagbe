@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from enum import Enum
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
-from backend.app.database import (assign_booking_owner, cancel_user_booking, get_db,
+from backend.app.database import (assign_booking_owner, cancel_user_booking, delete_booking_preset,
+                                  get_db, get_booking_preset,
                                   list_slot_bookings_in_window, list_user_bookings,
+                                  list_booking_presets, save_booking_preset,
                                   user_owns_booking, utcnow)
 from backend.app.members.common_auth import CurrentDriver
 
@@ -107,6 +109,96 @@ class BookingResponse(BaseModel):
     start_at: datetime
     end_at: datetime
     status: str
+
+
+class BookingPresetIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    vehicle_id: int = Field(gt=0)
+    area_id: int = Field(gt=0)
+    start_time: time
+    end_time: time
+
+
+def _validate_preset(cursor, payload: BookingPresetIn, user_id: int,
+                     preset_id: int | None = None) -> tuple[str, int, int]:
+    name = " ".join(payload.name.split())
+    if len(name) < 2:
+        raise HTTPException(status_code=422, detail="Preset name must contain at least 2 characters.")
+    if payload.start_time == payload.end_time:
+        raise HTTPException(status_code=422, detail="Start and end times must be different.")
+    cursor.execute("SELECT id FROM vehicles WHERE id = %s AND user_id = %s AND approval_status = 'approved'",
+                   (payload.vehicle_id, user_id))
+    if cursor.fetchone() is None:
+        raise HTTPException(status_code=422, detail="Choose one of your approved vehicles.")
+    cursor.execute("SELECT id FROM parking_areas WHERE id = %s AND is_active = 1", (payload.area_id,))
+    if cursor.fetchone() is None:
+        raise HTTPException(status_code=422, detail="Choose an active parking area.")
+    cursor.execute("SELECT id FROM booking_presets WHERE user_id = %s AND LOWER(name) = LOWER(%s)",
+                   (user_id, name))
+    existing = cursor.fetchone()
+    if existing and int(existing[0] if not isinstance(existing, dict) else existing["id"]) != preset_id:
+        raise HTTPException(status_code=409, detail="A preset with this name already exists.")
+    return name, payload.vehicle_id, payload.area_id
+
+
+@router.get("/booking-presets", tags=["booking presets"])
+def booking_presets(user: CurrentDriver) -> dict:
+    db = get_db()
+    try:
+        return {"presets": list_booking_presets(db, user["id"])}
+    finally:
+        db.close()
+
+
+@router.post("/booking-presets", status_code=201, tags=["booking presets"])
+def create_booking_preset(payload: BookingPresetIn, user: CurrentDriver) -> dict:
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        name, vehicle_id, area_id = _validate_preset(cursor, payload, user["id"])
+        preset_id = save_booking_preset(db, user["id"], name, vehicle_id, area_id,
+                                        payload.start_time, payload.end_time, utcnow())
+        db.commit()
+        return {"preset": get_booking_preset(db, preset_id, user["id"])}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()
+
+
+@router.put("/booking-presets/{preset_id}", tags=["booking presets"])
+def update_booking_preset(preset_id: int, payload: BookingPresetIn,
+                          user: CurrentDriver) -> dict:
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        if get_booking_preset(db, preset_id, user["id"]) is None:
+            raise HTTPException(status_code=404, detail="Booking preset not found.")
+        name, vehicle_id, area_id = _validate_preset(cursor, payload, user["id"], preset_id)
+        save_booking_preset(db, user["id"], name, vehicle_id, area_id,
+                            payload.start_time, payload.end_time, utcnow(), preset_id)
+        db.commit()
+        return {"preset": get_booking_preset(db, preset_id, user["id"])}
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()
+
+
+@router.delete("/booking-presets/{preset_id}", status_code=204, tags=["booking presets"])
+def remove_booking_preset(preset_id: int, user: CurrentDriver) -> Response:
+    db = get_db()
+    try:
+        if not delete_booking_preset(db, preset_id, user["id"]):
+            raise HTTPException(status_code=404, detail="Booking preset not found.")
+        db.commit()
+        return Response(status_code=204)
+    finally:
+        db.close()
 
 
 @dataclass(frozen=True)

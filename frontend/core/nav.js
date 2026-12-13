@@ -13,6 +13,7 @@
       ["Dashboard", "driver.html"], ["Profile", "profile.html"],
       ["My Vehicles", "members/member_1/vehicles.html"],
       ["My Bookings", "members/member_3/my-bookings.html"],
+      ["Saved Presets", "members/member_3/booking-presets.html"],
       ["Pre-book a Slot", "members/member_1/prebook.html"],
       ["Live Availability", "members/member_3/availability.html"],
       ["Auto-assign Slot", "members/member_2/auto-assign.html"],

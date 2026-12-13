@@ -82,6 +82,15 @@ def init_db() -> None:
             FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
             INDEX ix_booking_owners_user (user_id))""",
+        """CREATE TABLE IF NOT EXISTS booking_presets (
+            id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL,
+            name VARCHAR(80) NOT NULL, vehicle_id INT NOT NULL, area_id INT NOT NULL,
+            start_time TIME NOT NULL, end_time TIME NOT NULL,
+            created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+            UNIQUE KEY ux_booking_presets_user_name (user_id, name),
+            INDEX ix_booking_presets_user (user_id),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY (area_id) REFERENCES parking_areas(id) ON DELETE CASCADE)""",
     )
     db = get_db()
     try:
@@ -190,6 +199,64 @@ def list_user_bookings(db, user_id: int) -> list[dict]:
                           JOIN slots s ON s.id=b.slot_id JOIN parking_areas a ON a.id=s.area_id
                           WHERE o.user_id=%s ORDER BY b.start_at DESC""", (user_id,))
         return list(cursor.fetchall())
+    finally:
+        cursor.close()
+
+
+def list_booking_presets(db, user_id: int) -> list[dict]:
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT p.id, p.name, p.vehicle_id, p.area_id,
+                          TIME_FORMAT(p.start_time, '%H:%i') AS start_time,
+                          TIME_FORMAT(p.end_time, '%H:%i') AS end_time,
+                          v.plate AS vehicle_plate, a.name AS area_name
+                          FROM booking_presets p
+                          LEFT JOIN vehicles v ON v.id = p.vehicle_id AND v.user_id = p.user_id
+                          JOIN parking_areas a ON a.id = p.area_id
+                          WHERE p.user_id = %s ORDER BY p.name, p.id""", (user_id,))
+        return list(cursor.fetchall())
+    finally:
+        cursor.close()
+
+
+def get_booking_preset(db, preset_id: int, user_id: int) -> dict | None:
+    cursor = db.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT id, name, vehicle_id, area_id,
+                          TIME_FORMAT(start_time, '%H:%i') AS start_time,
+                          TIME_FORMAT(end_time, '%H:%i') AS end_time
+                          FROM booking_presets WHERE id = %s AND user_id = %s""",
+                       (preset_id, user_id))
+        return cursor.fetchone()
+    finally:
+        cursor.close()
+
+
+def save_booking_preset(db, user_id: int, name: str, vehicle_id: int, area_id: int,
+                        start_time, end_time, now: datetime, preset_id: int | None = None) -> int:
+    cursor = db.cursor()
+    try:
+        if preset_id is None:
+            cursor.execute("""INSERT INTO booking_presets
+                              (user_id, name, vehicle_id, area_id, start_time, end_time, created_at, updated_at)
+                              VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                           (user_id, name, vehicle_id, area_id, start_time, end_time, now, now))
+            return int(cursor.lastrowid)
+        cursor.execute("""UPDATE booking_presets SET name = %s, vehicle_id = %s, area_id = %s,
+                          start_time = %s, end_time = %s, updated_at = %s
+                          WHERE id = %s AND user_id = %s""",
+                       (name, vehicle_id, area_id, start_time, end_time, now, preset_id, user_id))
+        return preset_id if cursor.rowcount else 0
+    finally:
+        cursor.close()
+
+
+def delete_booking_preset(db, preset_id: int, user_id: int) -> bool:
+    cursor = db.cursor()
+    try:
+        cursor.execute("DELETE FROM booking_presets WHERE id = %s AND user_id = %s",
+                       (preset_id, user_id))
+        return cursor.rowcount > 0
     finally:
         cursor.close()
 

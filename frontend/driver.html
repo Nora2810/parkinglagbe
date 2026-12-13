@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="driver.css">
+  <link rel="stylesheet" href="driver.css?v=3">
   <link rel="stylesheet" href="core/ui.css?v=1">
 </head>
 <body>
@@ -22,6 +22,7 @@
         <a class="nav-item" href="profile.html" data-profile-link>Profile</a>
         <a class="nav-item" href="members/member_1/vehicles.html">My Vehicles</a>
         <a class="nav-item" href="members/member_3/my-bookings.html">My Bookings</a>
+        <a class="nav-item" href="members/member_3/booking-presets.html">Saved Presets</a>
         <a class="nav-item" href="members/member_1/prebook.html">Pre-book a Slot</a>
         <a class="nav-item" href="members/member_3/availability.html">Live Availability</a>
         <a class="nav-item" href="members/member_2/auto-assign.html">Auto-assign Slot</a>
@@ -46,6 +47,12 @@
       </div>
 
       <p class="message" id="message" role="alert"></p>
+
+      <section class="section preset-shortcut">
+        <div><p class="eyebrow">REPEAT TRIPS</p><h2>Book your usual parking faster</h2>
+          <p>Save your vehicle, parking area, and usual hours. Pick an available slot each time you book.</p></div>
+        <a class="btn btn-primary" href="members/member_3/booking-presets.html">Manage saved presets</a>
+      </section>
 
       <div class="stats">
         <div class="stat is-dark"><p>My Vehicles</p><strong id="stat-vehicles">–</strong></div>

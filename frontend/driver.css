@@ -78,6 +78,9 @@ h2 { margin: 0; font-size: 18px; font-weight: 800; }
 .stat.is-dark p { color: #b9ccc0; }
 
 .section { margin-bottom: 26px; }
+.preset-shortcut { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 18px 22px; border: 1px solid var(--border); border-radius: var(--radius); background: #f7f8f1; }
+.preset-shortcut h2 { margin: 2px 0 4px; }
+.preset-shortcut p:not(.eyebrow) { margin: 0; color: var(--muted); font-size: 13px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips [role="group"] { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -111,4 +114,5 @@ td.when { white-space: nowrap; }
   .stats { grid-template-columns: 1fr; }
   .main { padding: 18px 14px 40px; }
   .page-head { flex-wrap: wrap; align-items: flex-start; }
+  .preset-shortcut { align-items: flex-start; flex-direction: column; }
 }
