@@ -90,6 +90,8 @@ it, and call mark_booking_paid() from its payment-status callback.
 from __future__ import annotations
 
 import asyncio
+import smtplib
+import ssl
 import base64
 import logging
 import math
@@ -989,10 +991,14 @@ INVOICE_SELECT = """
     SELECT i.*, u.full_name, u.email, ps.entry_at, ps.exit_at
     FROM invoices i
     JOIN users u ON u.id = i.user_id
+    LEFT JOIN violations vx ON vx.id = i.ref_id AND i.kind = 'fine'
+    LEFT JOIN (SELECT booking_id, MAX(id) AS last_session_id
+               FROM parking_sessions GROUP BY booking_id) sb
+           ON sb.booking_id = i.ref_id AND i.kind NOT IN ('walkin', 'fine')
     LEFT JOIN parking_sessions ps ON ps.id = CASE i.kind
         WHEN 'walkin' THEN i.ref_id
-        WHEN 'fine' THEN (SELECT x.session_id FROM violations x WHERE x.id = i.ref_id)
-        ELSE (SELECT MAX(s2.id) FROM parking_sessions s2 WHERE s2.booking_id = i.ref_id) END
+        WHEN 'fine' THEN vx.session_id
+        ELSE sb.last_session_id END
 """
 
 
@@ -1217,7 +1223,25 @@ _token_cache: dict = {"value": None, "expires": 0.0}
 def gmail_config() -> dict | None:
     cfg = {key: os.getenv(key, "").strip() for key in
            ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN", "GMAIL_SENDER")}
-    return cfg if all(cfg.values()) else None
+    if all(cfg.values()):
+        cfg["MODE"] = "api"          # Gmail API with OAuth
+        return cfg
+    sender = os.getenv("GMAIL_SENDER", "").strip()
+    password = os.getenv("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
+    if sender and password:          # simple route: Gmail App Password over SMTP
+        return {"MODE": "smtp", "GMAIL_SENDER": sender, "GMAIL_APP_PASSWORD": password}
+    return None
+
+
+def _smtp_send(cfg: dict, message: EmailMessage) -> str:
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30,
+                              context=ssl.create_default_context()) as server:
+            server.login(cfg["GMAIL_SENDER"], cfg["GMAIL_APP_PASSWORD"])
+            server.send_message(message)
+    except smtplib.SMTPAuthenticationError:
+        raise RuntimeError("Gmail rejected the sender address or app password.") from None
+    return ""
 
 
 def gmail_access_token(cfg: dict) -> str:
@@ -1277,6 +1301,9 @@ def gmail_send(cfg: dict, message: EmailMessage) -> str:
     if response.status_code != 200:
         raise RuntimeError(f"Gmail did not accept the message (HTTP {response.status_code}).")
     return response.json().get("id", "")
+
+    if cfg.get("MODE") == "smtp":
+        return _smtp_send(cfg, message)
 
 
 def _email_one(cursor, invoice_id: int, cfg: dict) -> tuple[bool, str | None]:
