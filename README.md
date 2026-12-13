@@ -205,6 +205,14 @@ Pending bookings have a five-minute payment window measured from the booking cre
 
 My Bookings shows **Checked in** while an attendee has an active parking session for that booking, and refreshes the status while the page stays open. Attendants collect the estimated walk-in fee in cash at entry; if actual parking costs more, only the remaining balance is due at exit.
 
+### Current gate-flow integration notes
+
+- App bookings and walk-ins use separate entry flows. App bookings are matched to their active database booking and are already paid before entry.
+- For walk-ins, the attendant selects an expected stay. The UI quotes the estimated total, requires confirmation that cash was collected, then records both the parking session and an entry payment.
+- At exit, the Member 4 attendant dues endpoint subtracts paid entry amounts from the final walk-in fee and collects only any remaining balance plus pending fines. This integration extends `backend/app/members/member_4_payments.py` and `frontend/members/member_4/attendant-cash.js`; coordinate future edits to those files with Member 4.
+- Walk-in expected exit time is stored in `parking_sessions.expected_exit_at`. `ensure_attendant_schema()` adds this nullable column to existing databases at application startup; new database setup must keep this field available as well.
+- The gate entry/exit controls share aligned layout rules in `frontend/attendant.css`.
+
 The panel can upload a plate photo to the backend endpoint, which sends it to Plate Recognizer Snapshot Cloud and returns the recognized plate for staff review. This is an external API and the photo is sent to the provider. Bengali-script plates are not reliably recognized by the current provider/integration; attendants need to correct the plate in English or enter it manually. Keep the provider token in the ignored `backend/.env` file:
 
 ```ini
