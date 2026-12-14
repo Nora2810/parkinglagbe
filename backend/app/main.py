@@ -14,9 +14,8 @@ from backend.app.members.member_1 import (ensure_member_1_schema,
                                           prebook_router as member_1_prebook_router,
                                           rates_router as member_1_rates_router,
                                           vehicles_router as member_1_vehicles_router)
-from backend.app.members.member_2 import (assign_router as member_2_assign_router,
-                                          ensure_member_2_schema,
-                                          host_router as member_2_host_router)
+from backend.app.members.member_2 import ensure_member_2_schema, host_router as member_2_host_router
+from backend.app.members.member_2_assign import assign_router as member_2_assign_router  # Member 2: one file per feature
 from backend.app.members.member_3 import router as member_3_router
 from backend.app.members.host_dashboard import router as host_dashboard_router  # common: host Dashboard
 from backend.app.members.gates import ensure_gate_schema, router as gates_router
@@ -37,9 +36,10 @@ from backend.app.members.profile import ensure_profile_schema, router as profile
 from backend.app.members.member_1 import (ensure_invoice_schema, invoice_loop,
                                           invoices_router as member_1_invoices_router)
 # Member 2 (Humaira)'s part: discount vouchers
-from backend.app.members.member_2 import analytics_router as member_2_analytics_router  # Member 2 (Humaira)'s part
-from backend.app.members.member_2 import (ensure_voucher_schema, voucher_driver_router,
-                                          voucher_host_router)
+from backend.app.members.member_2_analytics import analytics_router as member_2_analytics_router  # Member 2 (Humaira)'s part
+from backend.app.members.member_2_vouchers import (ensure_voucher_schema,
+                                                   voucher_driver_router,
+                                                   voucher_host_router)
 from backend.app.members.system_admin import (admin_router as system_admin_router,
                                               ensure_admin_schema,
                                               requests_router as vehicle_requests_router)

@@ -6,19 +6,15 @@ Run from the project root:  python -m pytest backend/tests -q
 import pytest
 from pydantic import ValidationError
 
-from backend.app.members.member_2 import (
-    AssignRequest,
-    SlotIn,
-    address_label,
-    floor_level,
-    DHAKA_PLACES,
-    haversine_km,
-    known_place,
-    match_areas,
-    within_reach,
-    next_slot_code,
-    rank_candidates,
-)
+from backend.app.members.member_2 import (SlotIn,
+                                          address_label,
+                                          floor_level,
+                                          match_areas,
+                                          within_reach,
+                                          next_slot_code,
+                                          rank_candidates)
+from backend.app.members.member_2_places import DHAKA_PLACES, haversine_km, known_place
+from backend.app.members.member_2_assign import AssignRequest
 
 DHANMONDI = (23.7461, 90.3742)
 GULSHAN = (23.7925, 90.4078)

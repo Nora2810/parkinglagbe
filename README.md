@@ -173,7 +173,11 @@ backend/
       common_auth.py      register / login / logout / current user, role checks (CurrentDriver, CurrentHost)
       host_dashboard.py   common: the host Dashboard summary (/api/v1/host/slots/dashboard)
       member_1.py         Nora: M1 F1 vehicle registration, M2 F1 slot pre-booking, host rates
-      member_2.py         Humaira: M1 F2 slot admin, M2 F2 auto-assignment
+      member_2.py         Humaira: M1 F2 slot admin
+      member_2_assign.py  Humaira: M2 F2 auto-assignment of the nearest slot
+      member_2_vouchers.py  Humaira: discount vouchers
+      member_2_analytics.py Humaira: host analytics and parking alerts
+      member_2_places.py  Humaira: Dhaka places + OpenStreetMap look-ups (shared by the files above)
       member_3.py         Abrar: M1 F3 availability, M2 F3 booking conflicts
       member_4.py         Shishir: M1 F4 parking history, M2 F4 reviews + tickets, M3 F4 fines
       member_4_payments.py  Shishir: M4 F4 payments (SSLCommerz sandbox, cash) + history

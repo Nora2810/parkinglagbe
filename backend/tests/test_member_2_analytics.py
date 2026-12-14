@@ -6,19 +6,17 @@ from decimal import Decimal
 import pytest
 from fastapi import HTTPException
 
-from backend.app.members.member_2 import (
-    area_status,
-    areas_near,
-    hour_label,
-    hours_touched,
-    local_range,
-    pick_best_result,
-    place_name_from_address,
-    revenue_series,
-    short_label,
-    utc_bounds,
-    week_start,
-)
+from backend.app.members.member_2_places import (areas_near,
+                                                 pick_best_result,
+                                                 place_name_from_address,
+                                                 short_label)
+from backend.app.members.member_2_analytics import (area_status,
+                                                    hour_label,
+                                                    hours_touched,
+                                                    local_range,
+                                                    revenue_series,
+                                                    utc_bounds,
+                                                    week_start)
 
 
 def test_pick_best_result_prefers_an_area_over_a_building():
@@ -114,13 +112,14 @@ def test_area_status():
 
 
 def test_one_day_week_label():
-    from backend.app.members.member_2 import period_label
+    from backend.app.members.member_2_analytics import period_label
     assert period_label(date(2026, 11, 13), date(2026, 11, 13)) == "13 Nov"
     assert period_label(date(2026, 12, 5), date(2026, 12, 11)) == "05 Dec – 11 Dec"
 
 
 def test_place_fields_from_a_map_click():
-    from backend.app.members.member_2 import address_label, place_fields
+    from backend.app.members.member_2 import address_label
+    from backend.app.members.member_2_places import place_fields
     address = {"road": "Road 8A", "house_number": "12", "residential": "Dhanmondi Residential Area",
                "quarter": "Modhubazar", "suburb": "Dhanmondi", "city": "Dhaka"}
     # An existing area name wins (any spelling), road number is extracted.
@@ -147,7 +146,7 @@ def test_slot_point_needs_both_coordinates():
 
 
 def test_map_search_results():
-    from backend.app.members.member_2 import search_results
+    from backend.app.members.member_2_places import search_results
     raw = [
         {"lat": "23.7509", "lon": "90.3935", "name": "Bashundhara City", "category": "shop",
          "display_name": "Bashundhara City, Panthapath, Kawran Bazar, Dhaka, Bangladesh",
@@ -177,7 +176,7 @@ def test_slot_position_pin_or_area():
 
 
 def test_position_named_after_nearest_area():
-    from backend.app.members.member_2 import DHAKA_PLACES, name_position
+    from backend.app.members.member_2_places import DHAKA_PLACES, name_position
     places = [(n, lat, lng) for n, (lat, lng) in DHAKA_PLACES.items()]
     # Real OpenStreetMap answers: it calls these Lalmatia / Shyamoli.
     town_hall = name_position(23.7608, 90.3655, places, {"suburb": "Lalmatia", "quarter": "Bashbari"})

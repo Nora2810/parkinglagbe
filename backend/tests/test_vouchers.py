@@ -6,9 +6,12 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from backend.app.members.member_2 import (
-    VoucherIn, clean_code, compute_discount, discount_label, voucher_problem, voucher_state,
-)
+from backend.app.members.member_2_vouchers import (VoucherIn,
+                                                   clean_code,
+                                                   compute_discount,
+                                                   discount_label,
+                                                   voucher_problem,
+                                                   voucher_state)
 
 NOW = datetime(2026, 12, 12, 10, 0)
 
@@ -103,7 +106,7 @@ def test_discount_label():
 # --- Which slots a voucher works at (Member 2) -------------------------------
 
 def test_voucher_covers_only_its_hosts_picked_slots():
-    from backend.app.members.member_2 import voucher_covers
+    from backend.app.members.member_2_vouchers import voucher_covers
     assert voucher_covers(7, [], 7, 31)            # no slots picked: all of the host's slots
     assert not voucher_covers(7, [], 8, 31)        # another host's slot
     assert not voucher_covers(7, [], None, 31)     # a slot with no host
@@ -118,7 +121,7 @@ def test_voucher_problem_with_picked_slots():
 
 
 def test_voucher_places_for_drivers():
-    from backend.app.members.member_2 import voucher_places
+    from backend.app.members.member_2_vouchers import voucher_places
     slots = [
         {"id": 31, "host_id": 7, "code": "D-101", "slot_type": "Car", "floor": "B2", "area_id": 1,
          "area_name": "Dhanmondi", "road_no": "6", "building_name": "Shubastu"},
@@ -136,7 +139,7 @@ def test_voucher_places_for_drivers():
 
 
 def test_every_vehicle_type_ticked_means_all_types():
-    from backend.app.members.member_2 import split_types
+    from backend.app.members.member_2_vouchers import split_types
     assert VoucherIn(**form(vehicle_types=["Car", "Bike", "Electric", "Handicap"])).types_text() == ""
     assert split_types("Bike,Car,Electric,Handicap") == []
     assert split_types("Bike,Car") == ["Bike", "Car"]

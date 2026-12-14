@@ -637,7 +637,7 @@ def update_booking(booking_id: int, request: BookingTimeUpdate, user: CurrentDri
         if slot["id"] != booking["slot_id"]:
             # Member 2's part: a discount voucher only works on its own host's slots,
             # so it is taken off if the booking moves to another host's slot.
-            from backend.app.members.member_2 import booking_slot_changed
+            from backend.app.members.member_2_vouchers import booking_slot_changed  # Changed by Member 2 (Humaira): moved to member_2_vouchers.py
             booking_slot_changed(cursor, booking_id, slot["id"])
         db.commit()
         return BookingResponse(

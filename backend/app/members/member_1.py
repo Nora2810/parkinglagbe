@@ -112,8 +112,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.database import assign_booking_owner, get_db, utcnow
 from backend.app.members.common_auth import CurrentDriver, CurrentHost  # CurrentHost: moved from member_2.py
-from backend.app.members.member_2 import (_free_candidates, floor_level,
-                                          slot_takes, slot_types_text)  # Member 2: multi-type slots
+from backend.app.members.member_2 import floor_level, slot_takes, slot_types_text  # Member 2: multi-type slots
+from backend.app.members.member_2_assign import _free_candidates  # Changed by Member 2 (Humaira): Member 2's code is now split into member_2_*.py files
 from backend.app.members.member_3 import (
     SlotType,
     booking_conflict_error,
@@ -555,7 +555,7 @@ def _legacy_fee(cursor, row: dict, user_id: int) -> dict | None:
     fee = fee_breakdown(vehicle["vehicle_type"], slot_type, rate,
                         row["start_at"], row["end_at"])
     # Member 2 (Humaira)'s part: take off the discount voucher put on this booking, if any.
-    from backend.app.members.member_2 import booking_voucher_fee
+    from backend.app.members.member_2_vouchers import booking_voucher_fee  # Member 2: moved to member_2_vouchers.py
     return booking_voucher_fee(cursor, row, fee)
 
 
@@ -672,7 +672,7 @@ def create_prebooking(payload: PrebookRequest, user: CurrentDriver) -> Prebookin
         if payload.voucher_code and payload.voucher_code.strip():
             # Discount voucher, checked here on the server (active, not expired,
             # right vehicle type, this host's slot). The discounted fee is what is charged.
-            from backend.app.members.member_2 import apply_voucher
+            from backend.app.members.member_2_vouchers import apply_voucher  # Member 2: moved to member_2_vouchers.py
             voucher = apply_voucher(cursor, payload.voucher_code, vehicle_type=vehicle["vehicle_type"],
                                     slot_id=slot["id"], amount=Decimal(str(fee["amount"])))
             fee["amount"] = float(voucher["amount"])
@@ -693,7 +693,7 @@ def create_prebooking(payload: PrebookRequest, user: CurrentDriver) -> Prebookin
                        (booking_id, vehicle["id"], fee["vehicle_type"], fee["slot_type"],
                         fee["hourly_rate"], fee["billed_hours"], fee["amount"], now))
         if voucher:  # Member 2 (Humaira)'s part: save the voucher used on this booking
-            from backend.app.members.member_2 import record_booking_voucher
+            from backend.app.members.member_2_vouchers import record_booking_voucher  # Member 2: moved to member_2_vouchers.py
             record_booking_voucher(cursor, booking_id, voucher)
             if voucher["amount"] == 0:  # the voucher covers the whole fee: nothing to pay
                 mark_booking_paid(cursor, booking_id, "Voucher", f"VOUCHER-{voucher['code']}")
