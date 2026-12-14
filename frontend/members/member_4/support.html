@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../driver.css">
-  <link rel="stylesheet" href="member_4.css?v=1">
+  <link rel="stylesheet" href="member_4.css?v=2">
   <link rel="stylesheet" href="../../core/ui.css?v=1">
 </head>
 <body>
@@ -29,7 +29,7 @@
         <div>
           <p class="eyebrow">Module 2 · Support</p>
           <h1>Support Tickets</h1>
-          <p class="lead" id="page-lead">Report a problem such as a wrong plate reading, an incorrect charge, a fine dispute or misuse of a slot.</p>
+          <p class="lead" id="page-lead">Had a problem with a parking? After the vehicle has left, open a ticket about that parking (wrong plate reading, incorrect charge, fine dispute, misuse of a slot). The ParkingLagbe support team (system admin) replies here.</p>
         </div>
         <button class="btn btn-primary btn-lg" id="new-ticket" type="button">+ New ticket</button>
       </div>
@@ -43,22 +43,17 @@
         <div class="stat"><p>Rejected</p><strong id="stat-rejected">–</strong></div>
       </div>
 
-      <section class="section" id="inbox-section" hidden>
+      <section class="section">
         <div class="section-head">
-          <h2 id="inbox-title">Tickets to handle</h2>
-          <div class="chips" role="group" aria-label="Filter inbox">
-            <button class="chip is-on" type="button" data-inbox="">All</button>
-            <button class="chip" type="button" data-inbox="open">Open</button>
-            <button class="chip" type="button" data-inbox="in_review">In Review</button>
-            <button class="chip" type="button" data-inbox="resolved">Resolved</button>
-            <button class="chip" type="button" data-inbox="rejected">Rejected</button>
+          <h2>My tickets</h2>
+          <div class="chips" role="group" aria-label="Filter tickets">
+            <button class="chip is-on" type="button" data-filter="">All</button>
+            <button class="chip" type="button" data-filter="open">Open</button>
+            <button class="chip" type="button" data-filter="in_review">In Review</button>
+            <button class="chip" type="button" data-filter="resolved">Resolved</button>
+            <button class="chip" type="button" data-filter="rejected">Rejected</button>
           </div>
         </div>
-        <div class="card-list" id="inbox-list"></div>
-      </section>
-
-      <section class="section" id="mine-section">
-        <div class="section-head"><h2>My tickets</h2></div>
         <div class="card-list" id="mine-list"></div>
       </section>
     </main>
@@ -67,37 +62,40 @@
   <dialog class="m4-dialog" id="ticket-dialog">
     <form method="dialog" id="ticket-form">
       <p class="eyebrow">NEW TICKET</p>
-      <h2>Describe the problem</h2>
+      <h2>Which completed parking had the problem?</h2>
+      <label class="field">COMPLETED PARKING<select id="t-parking" required></select></label>
+      <div class="summary" id="t-parking-info" hidden></div>
       <label class="field">CATEGORY<select id="t-category" required></select></label>
-      <label class="field">RELATED PARKING SESSION (OPTIONAL)<select id="t-session"><option value="">None</option></select></label>
-      <label class="field">SUBJECT<input id="t-subject" maxlength="150" required placeholder="Short title"></label>
-      <label class="field">DETAILS<textarea id="t-description" maxlength="2000" required placeholder="What happened? When? Which vehicle?"></textarea></label>
+      <label class="field">SUBJECT<input id="t-subject" maxlength="150" required placeholder="Short title, e.g. Charged twice"></label>
+      <label class="field">WHAT HAPPENED?<textarea id="t-description" maxlength="2000" required placeholder="Describe the problem: what you expected and what happened."></textarea></label>
       <p class="form-error" id="ticket-error"></p>
       <div class="dialog-actions">
         <button class="btn" type="button" data-close>Cancel</button>
-        <button class="btn btn-primary" type="submit">Submit ticket</button>
+        <button class="btn btn-primary" type="submit">Send to support</button>
       </div>
     </form>
   </dialog>
 
-  <dialog class="m4-dialog" id="respond-dialog">
-    <form method="dialog" id="respond-form">
-      <p class="eyebrow">RESPOND</p>
-      <h2 id="respond-title">Ticket</h2>
-      <p class="summary" id="respond-summary"></p>
-      <label class="field">STATUS<select id="r-status">
-        <option value="open">Open</option><option value="in_review">In Review</option>
-        <option value="resolved">Resolved</option><option value="rejected">Rejected</option></select></label>
-      <label class="field">RESPONSE<textarea id="r-response" maxlength="2000" placeholder="Needed to resolve or reject"></textarea></label>
-      <p class="form-error" id="respond-error"></p>
+  <dialog class="m4-dialog m4-dialog-wide" id="thread-dialog">
+    <form method="dialog" id="thread-form">
+      <div class="card-head">
+        <p class="eyebrow" id="thread-eyebrow">TICKET</p>
+        <span class="tag" id="thread-status"></span>
+      </div>
+      <h2 id="thread-title">Ticket</h2>
+      <div class="summary" id="thread-parking"></div>
+      <div class="thread" id="thread-messages" aria-live="polite"></div>
+      <label class="field" id="thread-reply-field">ADD A MESSAGE<textarea id="thread-reply" maxlength="2000" placeholder="Add more details or answer support's question"></textarea></label>
+      <p class="note" id="thread-closed" hidden>This ticket is closed. Open a new ticket if you still need help.</p>
+      <p class="form-error" id="thread-error"></p>
       <div class="dialog-actions">
-        <button class="btn" type="button" data-close>Cancel</button>
-        <button class="btn btn-primary" type="submit">Save</button>
+        <button class="btn" type="button" data-close>Close</button>
+        <button class="btn btn-primary" type="submit" id="thread-send">Send</button>
       </div>
     </form>
   </dialog>
   <script src="../../core/api.js"></script>
   <script src="shell.js?v=4"></script>
-  <script src="support.js?v=1"></script>
+  <script src="support.js?v=4"></script>
 </body>
 </html>

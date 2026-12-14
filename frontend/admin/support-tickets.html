@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Support Tickets | ParkingLagbe Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../driver.css">
+  <link rel="stylesheet" href="admin.css?v=2">
+  <link rel="stylesheet" href="../core/ui.css?v=1">
+  <link rel="stylesheet" href="support-tickets.css?v=1">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-name">ParkingLagbe?</span>
+      </a>
+      <nav class="nav" data-nav="admin" data-active="admin/support-tickets.html" aria-label="Admin navigation"></nav>
+      <p class="signed-in" id="signed-in-user">Checking account…</p>
+      <button class="btn btn-sm" id="logout-button" type="button">Log out</button>
+    </aside>
+
+    <main class="main">
+    <section class="hero">
+      <p class="eyebrow">SYSTEM ADMIN · SUPPORT</p>
+      <h1>Support tickets.<br><span>Every problem drivers and hosts report, by parking.</span></h1>
+    </section>
+
+    <div class="toolbar">
+      <div class="seg" id="status-filter" role="radiogroup" aria-label="Status"></div>
+      <input class="search" id="search" type="search" maxlength="100"
+        placeholder="Search #id, name, plate, slot" aria-label="Search tickets">
+    </div>
+
+    <p class="message" id="message" role="alert"></p>
+
+    <div class="users-layout tickets-layout">
+      <section class="panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>TICKET</th><th>FROM</th><th>PARKING</th><th>STATUS</th><th>UPDATED</th></tr>
+            </thead>
+            <tbody id="ticket-rows"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="empty" hidden>No tickets match.</p>
+      </section>
+
+      <section class="panel ticket-detail" id="detail" aria-live="polite">
+        <p class="muted">Select a ticket to read the conversation and reply.</p>
+      </section>
+    </div>
+  </main>
+  </div>
+
+  <script src="../core/api.js"></script>
+  <script src="../core/nav.js"></script>
+  <script src="admin.js"></script>
+  <script src="support-tickets.js?v=1"></script>
+</body>
+</html>

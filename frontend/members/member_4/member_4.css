@@ -113,3 +113,22 @@ td.actions { white-space: nowrap; text-align: right; }
 .tag.s-initiated { background: var(--warn-bg); color: #7a5420; }
 .tag.s-failed, .tag.s-refund_due { background: #f8dcd8; color: var(--danger); }
 .tag.s-cancelled { background: #e4e8e4; color: #4d5f55; }
+
+/* reviews: list, score */
+.review-card .card-head > div:first-child { display: grid; gap: 2px; }
+.review-score { display: grid; justify-items: end; gap: 2px; }
+.review-score small { font-size: 11px; font-weight: 700; color: var(--muted); }
+.review-card blockquote { margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid #e0a800; border-radius: 0 9px 9px 0; background: #fffbea; font-size: 13px; }
+.rating-word { color: var(--green); font-weight: 800; }
+
+/* tickets: clickable cards, conversation */
+.ticket-card { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.ticket-card:hover, .ticket-card:focus-visible { border-color: var(--green); box-shadow: 0 4px 14px rgba(20, 40, 31, .08); outline: none; }
+.m4-dialog-wide { width: min(94vw, 620px); }
+.m4-dialog .summary { line-height: 1.55; }
+.thread { display: grid; gap: 10px; max-height: 320px; overflow-y: auto; padding: 4px 2px; }
+.bubble { max-width: 85%; padding: 10px 12px; border-radius: 12px; font-size: 13px; }
+.bubble p { margin: 0; white-space: pre-wrap; }
+.bubble .bubble-head { margin-bottom: 4px; font-size: 11px; color: var(--muted); }
+.bubble.is-me { justify-self: end; background: #eef6f0; border: 1px solid #cfe3d6; }
+.bubble.is-support { justify-self: start; background: #fff; border: 1px solid var(--border); }
