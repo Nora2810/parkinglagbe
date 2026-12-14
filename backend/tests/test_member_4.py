@@ -135,7 +135,7 @@ def test_gateway_choice(monkeypatch):
     for key in ("PAYMENT_GATEWAY", "SHURJOPAY_USERNAME", "SHURJOPAY_PASSWORD",
                 "SSLCOMMERZ_STORE_ID", "SSLCOMMERZ_STORE_PASSWORD"):
         monkeypatch.delenv(key, raising=False)
-    assert active_gateway() is None
+    assert active_gateway() == "shurjopay"  # built-in shurjoPay sandbox account
     monkeypatch.setenv("SHURJOPAY_USERNAME", "sp_sandbox")
     monkeypatch.setenv("SHURJOPAY_PASSWORD", "pyyk97hu&6u6")
     assert active_gateway() == "shurjopay"

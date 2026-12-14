@@ -36,10 +36,11 @@ shurjoPay (called by the gateway)
                                                 verification API before it counts.
 
 Settings (backend/.env)
-    PAYMENT_GATEWAY=shurjopay | sslcommerz           which gateway to use (empty = whichever
-                                                     has credentials; none = simulated)
+    PAYMENT_GATEWAY=shurjopay | sslcommerz           which gateway to use (empty = shurjoPay;
+                                                     none = simulated)
     SHURJOPAY_USERNAME, SHURJOPAY_PASSWORD,
-    SHURJOPAY_PREFIX, SHURJOPAY_API                  shurjoPay sandbox: sp_sandbox / pyyk97hu&6u6 /
+    SHURJOPAY_PREFIX, SHURJOPAY_API                  default to the shurjoPay public sandbox:
+                                                     sp_sandbox / pyyk97hu&6u6 /
                                                      NOK / https://sandbox.shurjopayment.com
     SSLCOMMERZ_STORE_ID, SSLCOMMERZ_STORE_PASSWORD   from the sandbox registration email
     SSLCOMMERZ_SANDBOX=true                          false only for a real live store
@@ -193,12 +194,22 @@ def validation_matches(result: dict, payment: dict) -> bool:
 # ---------------------------------------------------------------------------
 
 
+# shurjoPay's public sandbox account (no sign-up, no real money). Used when
+# backend/.env has no shurjoPay login, so Card/Online payments always go
+# through the shurjoPay gateway instead of the simulated payment.
+SHURJOPAY_SANDBOX_USERNAME = "sp_sandbox"
+SHURJOPAY_SANDBOX_PASSWORD = "pyyk97hu&6u6"
+SHURJOPAY_SANDBOX_API = "https://sandbox.shurjopayment.com"
+
+
 def shurjopay_config() -> dict | None:
     username = os.getenv("SHURJOPAY_USERNAME", "").strip()
     password = os.getenv("SHURJOPAY_PASSWORD", "").strip().strip('"')
+    if not username and not password:
+        username, password = SHURJOPAY_SANDBOX_USERNAME, SHURJOPAY_SANDBOX_PASSWORD
     if not username or not password:
         return None
-    base = (os.getenv("SHURJOPAY_API", "").strip() or "https://sandbox.shurjopayment.com").rstrip("/")
+    base = (os.getenv("SHURJOPAY_API", "").strip() or SHURJOPAY_SANDBOX_API).rstrip("/")
     return {"username": username, "password": password, "base": base,
             "prefix": os.getenv("SHURJOPAY_PREFIX", "").strip() or "NOK",
             "sandbox": "sandbox" in base or "127.0.0.1" in base or "localhost" in base}
