@@ -168,6 +168,7 @@ def _walkin_estimate(cursor, row: dict, until) -> float:
     # Imported here because member_4_payments imports attendants.py, which imports this module.
     from backend.app.members.member_4_payments import _walkin_fee
     return float(_walkin_fee(cursor, {
+        "vehicle_plate": row["vehicle_plate"],
         "pkey": plate_key(row["vehicle_plate"]), "slot_type": row["slot_type"],
         "slot_rate": row["slot_rate"], "entry_at": row["entry_at"], "exit_at": until,
     }))
