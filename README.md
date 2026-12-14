@@ -13,7 +13,7 @@ It has three roles:
 | -------- | ------------------------------------------------------------- |
 | Backend  | Python, FastAPI, direct MySQL (`mysql-connector-python`)      |
 | Frontend | HTML, CSS, JavaScript, served by the backend                  |
-| Database | MySQL / MariaDB (local XAMPP works)                           |
+| Database | MySQL / MariaDB (local XAMPP works), or the team's shared TiDB Cloud database (MySQL-compatible) |
 
 ---
 
@@ -52,7 +52,8 @@ Then open **http://127.0.0.1:8000**. Interactive API docs are at http://127.0.0.
 2. Creates `backend/.env` from `backend/.env.example` if it does not exist.
 3. Checks MySQL is reachable. With `-StartMySql` it starts XAMPP's MySQL if needed.
 4. Creates the database named in `DB_NAME` if it does not exist.
-5. With `-Seed` / `--seed`, loads demo areas, slots and the demo host account. This is safe to re-run.
+5. With `-Seed` / `--seed`, loads demo areas, slots and the demo accounts. This is safe to re-run: it only adds
+   what is missing and resets the two demo bookings `M3DEMO-01` / `M3DEMO-02`.
 6. Starts the API with auto-reload. The API also serves the frontend, so one URL covers both.
 
 Tables are created automatically when the API starts.
@@ -101,7 +102,7 @@ uvicorn backend.app.main:app --reload --reload-dir backend
 | ------ | -------------------------------------------------------------- |
 | Admin  | `admin@parkinglagbe.com` / `Admin@12345` (system admin, created by `seed.py`, development only) |
 | Host   | `host@parkinglagbe.com` / `Host@12345` (created by `seed.py`, development only) |
-| Driver | Sign up on the app (**Create a driver account**); passwords need 10+ characters |
+| Driver | `demo.member3@example.com` / `DemoDriver!2026` (created by `seed.py`, development only), or sign up on the app (**Create a driver account**); passwords need 10+ characters |
 
 After you sign in, the home page shows the links for your role.
 
@@ -115,8 +116,13 @@ After you sign in, the home page shows the links for your role.
 | `/auth.html`                                      | All    | Sign in / sign up                         |
 | `/members/member_1/vehicles.html`                 | Driver | M1 F1: Vehicle registration              |
 | `/members/member_1/prebook.html`                  | Driver | M2 F1: Slot pre-booking and pre-payment  |
-| `/members/member_2/host-slots.html`               | Host   | M1 F2: Parking slot administration       |
+| `/host-dashboard.html`                            | Host   | Host Dashboard (home of the host panel)  |
+| `/host-attendants.html`                           | Host   | Attendants: add attendants and assign them to gates |
+| `/members/member_2/host-slots.html`               | Host   | M1 F2: Parking slot administration (with map and the area's gates) |
 | `/members/member_2/auto-assign.html`              | Driver | M2 F2: Auto-assign the nearest slot      |
+| `/members/member_2/host-vouchers.html`            | Host   | Member 2: Discount vouchers              |
+| `/members/member_2/driver-vouchers.html`          | Driver | Member 2: Available vouchers             |
+| `/members/member_2/host-analytics.html`           | Host   | Member 2: Host analytics and parking alerts (map) |
 | `/members/member_3/availability.html`             | Driver | M1 F3: Live availability, plus booking   |
 | `/members/member_3/booking-conflict.html`         | Driver | M2 F3: Booking conflict and alternatives |
 | `/members/member_3/booking-presets.html`         | Driver | Save and manage repeat booking details by vehicle, area, and usual times |
@@ -139,11 +145,17 @@ After you sign in, the home page shows the links for your role.
 | `POST /api/v1/prebook` · `POST /api/v1/prebook/{id}/pay`          | Driver | M2 F1: reserve (status Pending) / pre-pay (status Confirmed) |
 | `GET /api/v1/prebook/mine`                                        | Driver | M2 F1: my pending and confirmed bookings |
 | `GET/PUT /api/v1/host/rates`                                      | Host   | Hourly rate per vehicle type + slot type (used by the fee calculation) |
-| `GET/POST /api/v1/host/slots`                                     | Host   | M1 F2: list (filters `q, area_id, floor, type, status`) / create |
+| `GET /api/v1/host/slots/dashboard`                                | Host   | Host Dashboard summary |
+| `GET/POST /api/v1/host/slots`                                     | Host   | M1 F2: list (filters `q, area_id, floor, type, status`) / create; a slot can take several vehicle types |
 | `GET/PUT/DELETE /api/v1/host/slots/{id}`                          | Host   | M1 F2: view / edit / delete (blocked if the slot has history) |
 | `PATCH /api/v1/host/slots/{id}/status`                            | Host   | M1 F2: active ↔ maintenance |
+| `GET /api/v1/host/slots/place-lookup` · `place-search` · `place-at` | Host   | M1 F2: find an area / search the map / name of a clicked map point (OpenStreetMap) |
 | `GET /api/v1/auto-assign/areas`                                   | Driver | M2 F2: areas to choose from |
 | `POST /api/v1/auto-assign/preview` · `/book`                      | Driver | M2 F2: nearest free slot / book it |
+| `GET /api/v1/auto-assign/where`                                   | Driver | M2 F2: name of the place at the driver's GPS position |
+| `GET/POST /api/v1/host/vouchers` · `PUT/DELETE /api/v1/host/vouchers/{id}` · `PATCH .../{id}/status` | Host | Member 2: discount vouchers |
+| `GET /api/v1/vouchers/available` · `POST /api/v1/vouchers/check` · `GET/POST/DELETE /api/v1/vouchers/bookings/{id}` | Driver | Member 2: find, check and apply vouchers |
+| `GET /api/v1/host/analytics` · `/live` · `POST /api/v1/host/analytics/areas/{id}/locate` | Host | Member 2: peak hours, revenue, parking alerts, area map |
 | `GET /api/v1/availability/dashboard`                              | Driver | M1 F3: live availability |
 | `POST /api/v1/bookings` · `PUT /api/v1/bookings/{id}` · `GET /api/v1/bookings/mine` | Driver | M2 F3: booking with conflict check |
 | `GET/POST /api/v1/booking-presets` · `PUT/DELETE /api/v1/booking-presets/{id}` | Driver | Member 3: saved booking preset CRUD |
@@ -256,8 +268,9 @@ SHURJOPAY_API=https://sandbox.shurjopayment.com
 # SSLCOMMERZ_SANDBOX=true
 ```
 
-Keep the quotes around the shurjoPay password (it contains `&`). With no gateway set, the app falls back to the
-old simulated payment, so teammates without these lines can still work. In the sandbox no real money moves.
+Keep the quotes around the shurjoPay password (it contains `&`). Without these lines the app still uses
+shurjoPay's public sandbox account (built in), so payments work for every teammate. Set
+`PAYMENT_GATEWAY=simulated` to use the old simulated payment instead. In the sandbox no real money moves.
 
 ## Tests
 
@@ -271,11 +284,16 @@ old simulated payment, so teammates without these lines can still work. In the s
 - **"MySQL is not reachable on localhost:3306"**: start MySQL in XAMPP, or run the script with `-StartMySql`. If you use a password, set `DB_PASSWORD` in `backend/.env`.
 - **"Access denied for user"**: fix `DB_USER` / `DB_PASSWORD` in `backend/.env`.
 - **Port 8000 already in use**: use `-Port 8001` (Bash: `PORT=8001 ./run-local.sh`).
+- **Pages keep loading and never open**: more than one copy of the server is running (for example in several
+  VS Code terminals). On Windows they can all sit on port 8000 and requests go to an old, stuck copy. Press
+  **Ctrl+C** in every terminal that runs the server (or close those terminals), then start **one** server again.
+  To stop them all at once: `Get-Process python | Stop-Process -Force`.
+- **Pages take a few seconds to fill in**: normal with the shared TiDB Cloud database, which is far away.
 - **Page says "Cannot reach the server"**: make sure the API is running. If the frontend is on another port, add `?api=http://127.0.0.1:<api-port>` to the page URL.
 - **Sign-in redirects back to the home page**: each page is limited to one role. For example, the host panel needs the host account and auto-assign needs a driver account.
 
 ## Team rules
 
 - Work on your own branch and merge to `main` through a pull request.
-- Put your code in `backend/app/members/member_N.py` and `frontend/members/member_N/`. Tell the group before changing shared files (`main.py`, `database.py`, `common_auth.py`, `core/`, `seed.py`).
+- Put your code in `backend/app/members/member_N.py` (or `member_N_<feature>.py` files) and `frontend/members/member_N/`. Tell the group before changing shared files (`main.py`, `database.py`, `common_auth.py`, `core/`, `seed.py`).
 - Never commit `backend/.env` or passwords.
