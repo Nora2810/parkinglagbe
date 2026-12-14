@@ -1737,13 +1737,17 @@ def list_vouchers(host: CurrentHost) -> dict:
         rows = [_as_dict(cursor, r) for r in cursor.fetchall()]
         picked = _picked_slots(cursor, [r["id"] for r in rows])
         my_slots = _my_slots(cursor, host["id"])
-        vouchers = [_voucher_out({**r, "slot_ids": picked.get(int(r["id"]), [])}, now, my_slots) for r in rows]
+        every = [_voucher_out({**r, "slot_ids": picked.get(int(r["id"]), [])}, now, my_slots) for r in rows]
+        # An expired voucher can never be used again, so it is no longer listed
+        # (drivers never see it either). Turned-off vouchers stay so the host can
+        # turn them back on. Times used / discount given still count every voucher.
+        vouchers = [v for v in every if v["state"] != "expired"]
         return {"vouchers": vouchers, "types": [t.value for t in SlotType], "currency": _m1().CURRENCY,
                 "my_slots": [_slot_out(s) for s in my_slots],
                 "summary": {"total": len(vouchers),
                             "active": sum(v["state"] == "active" for v in vouchers),
-                            "times_used": sum(v["times_used"] for v in vouchers),
-                            "discount_given": round(sum(v["discount_given"] for v in vouchers), 2)}}
+                            "times_used": sum(v["times_used"] for v in every),
+                            "discount_given": round(sum(v["discount_given"] for v in every), 2)}}
     finally:
         cursor.close()
         db.close()
