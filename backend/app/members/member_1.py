@@ -111,8 +111,8 @@ from fastapi import APIRouter, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.database import assign_booking_owner, get_db, utcnow
-from backend.app.members.common_auth import CurrentDriver
-from backend.app.members.member_2 import (CurrentHost, _free_candidates, floor_level,
+from backend.app.members.common_auth import CurrentDriver, CurrentHost  # CurrentHost: moved from member_2.py
+from backend.app.members.member_2 import (_free_candidates, floor_level,
                                           slot_takes, slot_types_text)  # Member 2: multi-type slots
 from backend.app.members.member_3 import (
     SlotType,

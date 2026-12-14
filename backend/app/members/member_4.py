@@ -60,9 +60,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.database import get_db, utcnow
-from backend.app.members.common_auth import CurrentDriver, require_roles
+from backend.app.members.common_auth import CurrentDriver, CurrentHost, require_roles  # CurrentHost: moved from member_2.py
 from backend.app.members.member_1 import CURRENCY, as_utc
-from backend.app.members.member_2 import CurrentHost
 from backend.app.members.member_3 import normalize_datetime
 
 logger = logging.getLogger(__name__)

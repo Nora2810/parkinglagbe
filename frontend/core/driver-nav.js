@@ -1,4 +1,4 @@
-/* Humaira (23201567) · Member 2: the green driver sidebar on driver pages that
+/* Common (moved from members/member_2/): the green driver sidebar on driver pages that
    were built with a top bar instead (Pre-book, My Vehicles, Auto-assign and the
    two booking-result pages), so every driver page has the same left bar.
    The page's own "signed in" text and Log out button are moved into the bar,
@@ -7,8 +7,8 @@
 (() => {
   "use strict";
 
-  // This file lives in frontend/members/member_2/, so the site root is two levels up.
-  const ROOT = new URL("../../", document.currentScript.src);
+  // This file lives in frontend/core/, so the site root is one level up.
+  const ROOT = new URL("../", document.currentScript.src);
   const NAV = [
     ["Dashboard", "driver.html"],
     ["Profile", "profile.html"],

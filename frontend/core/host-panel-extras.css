@@ -1,4 +1,5 @@
-/* Host Dashboard: extras on top of host-slots.css (same shell and sidebar). */
+/* Common: extras on top of host-panel.css used by the host pages and the attendant
+   page (moved from members/member_2/host-dashboard.css). */
 
 [hidden] { display: none !important; }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; color: var(--ink); }

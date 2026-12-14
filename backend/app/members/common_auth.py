@@ -90,6 +90,8 @@ def require_roles(*roles: str):
 
 CurrentUser = Annotated[dict, Depends(get_current_user)]
 CurrentDriver = Annotated[dict, Depends(require_roles("driver"))]
+# A signed-in host (moved here from member_2.py: every host feature uses it).
+CurrentHost = Annotated[dict, Depends(require_roles("host"))]
 
 
 @router.post("/register", status_code=201)

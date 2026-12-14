@@ -46,13 +46,13 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Res
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.database import get_db, utcnow
+# Changed by Member 2 (Humaira): CurrentHost now comes from common_auth (moved from member_2.py).
 from backend.app.members.common_auth import (
-    _new_session, clean_nid_no, public_user, require_roles,
+    CurrentHost, _new_session, clean_nid_no, public_user, require_roles,
 )
 from backend.app.members.gate_rules import dhaka_range, gate_label, kind_allows
 from backend.app.members.gates import check_gate_owned, gate_history, list_host_gates
 from backend.app.members.member_1 import BOOKING_PLATE_KEY, as_utc, clean_plate, plate_key
-from backend.app.members.member_2 import CurrentHost
 from backend.app.security import hash_password, verify_password
 
 host_router = APIRouter(prefix="/api/v1/host/attendants", tags=["attendants"])

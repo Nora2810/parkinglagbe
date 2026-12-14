@@ -170,7 +170,8 @@ backend/
     database.py           MySQL connection, table creation, shared queries
     security.py           password hashing
     members/
-      common_auth.py      register / login / logout / current user, role checks
+      common_auth.py      register / login / logout / current user, role checks (CurrentDriver, CurrentHost)
+      host_dashboard.py   common: the host Dashboard summary (/api/v1/host/slots/dashboard)
       member_1.py         Nora: M1 F1 vehicle registration, M2 F1 slot pre-booking, host rates
       member_2.py         Humaira: M1 F2 slot admin, M2 F2 auto-assignment
       member_3.py         Abrar: M1 F3 availability, M2 F3 booking conflicts
@@ -180,7 +181,9 @@ backend/
   .env.example            database settings template
 frontend/
   index.html, auth.html   shared pages
-  core/                   api.js (request helper), account.js, main.css
+  host-dashboard.*, host-attendants.*   shared host pages (Dashboard, Attendants)
+  core/                   api.js (request helper), account.js, main.css; host-panel.css (look of
+                          every host page), driver-nav.* (driver sidebar), gate-box.* (gates under a slot)
   members/member_N/       each member's pages
 seed.py                   demo data
 run-local.ps1 / .sh       local launcher

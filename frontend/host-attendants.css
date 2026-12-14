@@ -1,4 +1,5 @@
-/* Host Attendants page: extras on top of host-slots.css + host-dashboard.css. */
+/* Common: host Attendants page extras on top of core/host-panel.css + core/host-panel-extras.css
+   (moved from members/member_2/). host-vouchers.css builds on it too. */
 
 .att-form { margin-bottom: 22px; max-width: 860px; }
 .att-form .section-head { margin-bottom: 14px; }

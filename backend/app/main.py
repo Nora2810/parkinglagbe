@@ -18,6 +18,7 @@ from backend.app.members.member_2 import (assign_router as member_2_assign_route
                                           ensure_member_2_schema,
                                           host_router as member_2_host_router)
 from backend.app.members.member_3 import router as member_3_router
+from backend.app.members.host_dashboard import router as host_dashboard_router  # common: host Dashboard
 from backend.app.members.gates import ensure_gate_schema, router as gates_router
 from backend.app.members.attendants import (attendant_router, ensure_attendant_schema,
                                             host_router as attendants_host_router,
@@ -101,6 +102,7 @@ def health() -> dict[str, str]:
 app.include_router(member_1_vehicles_router)
 app.include_router(member_1_prebook_router)
 app.include_router(member_1_rates_router)
+app.include_router(host_dashboard_router)  # before member_2_host_router: /dashboard is not a slot id
 app.include_router(member_2_host_router)
 app.include_router(member_2_assign_router)
 app.include_router(member_2_analytics_router)  # Member 2 (Humaira)'s part: host analytics & alerts

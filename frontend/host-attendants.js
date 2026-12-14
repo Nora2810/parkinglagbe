@@ -38,11 +38,11 @@
       throw new Error("Cannot reach the server. Is the API running?");
     }
     if (response.status === 401) {
-      location.replace(`../../auth.html?mode=login&next=${encodeURIComponent(location.pathname)}`);
+      location.replace(`auth.html?mode=login&next=${encodeURIComponent(location.pathname)}`);
       throw new Error("Sign in to continue.");
     }
     if (response.status === 403) {
-      location.replace("../../index.html");
+      location.replace("index.html");
       throw new Error("This page is for hosts.");
     }
     if (response.status === 204) return null;
@@ -259,7 +259,7 @@
 
   $("logout-button").addEventListener("click", async () => {
     await ParkingLagbeAPI.request("/api/v1/auth/logout", { method: "POST" });
-    location.assign("../../auth.html?mode=login");
+    location.assign("auth.html?mode=login");
   });
 
   async function start() {

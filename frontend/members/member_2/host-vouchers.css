@@ -1,4 +1,5 @@
-/* Host Vouchers page: extras on top of host-slots.css, host-dashboard.css and host-attendants.css. */
+/* Host Vouchers page: extras on top of ../../core/host-panel.css, ../../core/host-panel-extras.css
+   and ../../host-attendants.css. */
 
 .code-input { font-family: var(--mono); text-transform: uppercase; }
 .money-stat { font-size: 24px !important; }

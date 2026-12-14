@@ -23,9 +23,10 @@
       ["Support", "members/member_4/support.html"],
     ],
     host: [
-      ["Dashboard", "members/member_2/host-dashboard.html"], ["Profile", "profile.html"],
+      // Changed by Member 2 (Humaira): Dashboard and Attendants pages moved to the frontend root (common pages).
+      ["Dashboard", "host-dashboard.html"], ["Profile", "profile.html"],
       ["Parking Slots", "members/member_2/host-slots.html"],
-      ["Attendants", "members/member_2/host-attendants.html"],
+      ["Attendants", "host-attendants.html"],
       ["Rates & Fines", "members/member_4/fines.html"],
       ["Reviews", "members/member_4/reviews.html"],
       ["Support", "members/member_4/support.html"],
@@ -39,7 +40,7 @@
     ],
   };
   const PANEL = { driver: "Driver Panel", host: "Host Panel", admin: "System Admin" };
-  const HOME = { driver: "driver.html", host: "members/member_2/host-dashboard.html", admin: "index.html" };
+  const HOME = { driver: "driver.html", host: "host-dashboard.html", admin: "index.html" };
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({

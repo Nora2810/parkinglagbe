@@ -1,4 +1,5 @@
-/* Host Analytics & Alerts page: extras on top of host-slots.css and host-dashboard.css. */
+/* Host Analytics & Alerts page: extras on top of ../../core/host-panel.css and
+   ../../core/host-panel-extras.css. */
 
 :root {
   --st-ok: #1f7a4d;

@@ -15,11 +15,11 @@
   async function getJson(path) {
     const response = await ParkingLagbeAPI.request(path, { cache: "no-store" });
     if (response.status === 401) {
-      location.replace(`../../auth.html?mode=login&next=${encodeURIComponent(location.pathname)}`);
+      location.replace(`auth.html?mode=login&next=${encodeURIComponent(location.pathname)}`);
       throw new Error("Sign in to continue.");
     }
     if (response.status === 403) {
-      location.replace("../../index.html");
+      location.replace("index.html");
       throw new Error("This page is for hosts.");
     }
     if (!response.ok) throw new Error(`Request failed (${response.status})`);
@@ -64,7 +64,7 @@
 
   $("logout-button").addEventListener("click", async () => {
     await ParkingLagbeAPI.request("/api/v1/auth/logout", { method: "POST" });
-    location.assign("../../auth.html?mode=login");
+    location.assign("auth.html?mode=login");
   });
 
   async function start() {

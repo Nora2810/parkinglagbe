@@ -38,7 +38,7 @@ from backend.app.members.gate_rules import (
     layout_note, log_row, summarise,
 )
 from backend.app.members.member_1 import CURRENCY, as_utc, plate_key
-from backend.app.members.member_2 import CurrentHost
+from backend.app.members.common_auth import CurrentHost  # moved from member_2.py (common)
 from backend.app.members.member_4 import _fine_settings, fine_for, overstay_minutes, sync_fines
 
 router = APIRouter(prefix="/api/v1/host/gates", tags=["module 3 F1: gates"])

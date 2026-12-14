@@ -175,10 +175,10 @@
   const PROFILE = ["Profile", "profile.html"];
   const SIDEBAR = {
     host: {
-      panel: "Host Panel", home: "members/member_2/host-dashboard.html",
-      items: [["Dashboard", "members/member_2/host-dashboard.html"], PROFILE,
+      panel: "Host Panel", home: "host-dashboard.html",
+      items: [["Dashboard", "host-dashboard.html"], PROFILE,
         ["Parking Slots", "members/member_2/host-slots.html"],
-        ["Attendants", "members/member_2/host-attendants.html"],
+        ["Attendants", "host-attendants.html"],
         ["Rates & Fines", "members/member_4/fines.html"], ["Reviews", "members/member_4/reviews.html"],
         ["Support", "members/member_4/support.html"],
         ["Vouchers", "members/member_2/host-vouchers.html"],
