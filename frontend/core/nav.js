@@ -28,7 +28,7 @@
     admin: [
       ["Home", "index.html"], ["Profile", "profile.html"],
       ["Vehicle Approvals", "admin/vehicle-requests.html"], ["Users", "admin/users.html"],
-      ["Support Tickets", "members/member_4/support.html"],
+      ["Support Tickets", "admin/support-tickets.html"], // Member 4 (Shishir)'s part
     ],
   };
 

@@ -1,139 +1,175 @@
-/* Module 2 F4 - Support tickets.
-   Drivers and hosts raise tickets; the slot's host (or the system admin)
-   moves them through Open -> In Review -> Resolved / Rejected. */
+/* Module 2 F4 - Support tickets (driver and host side).
+   A ticket is about one parking (or a booking that never parked). Every ticket
+   goes to the system admin, who replies in the ticket's conversation and sets
+   the status: Open -> In Review -> Resolved / Rejected. */
 (() => {
   "use strict";
-  const { $, esc, when, call, toast } = M4;
+  const { $, esc, when, minutes, call, toast } = M4;
   const LABEL = { open: "Open", in_review: "In Review", resolved: "Resolved", rejected: "Rejected" };
-  const state = { role: null, mine: [], inbox: [], inboxFilter: "", current: null };
+  const state = { tickets: [], filter: "", options: [], current: null };
 
-  function ticketCard(t, handle) {
-    const link = t.session_id
-      ? `<p class="meta">Session #${esc(t.session_id)} · ${esc(t.vehicle_plate)} · slot ${esc(t.slot_code)} (${esc(t.area_name)})</p>` : "";
-    return `<article class="card">
+  function parkingSummary(p) {
+    if (!p) return '<span class="meta">No parking attached.</span>';
+    const head = p.session_id ? `Parking #${esc(p.session_id)}${p.booking_id ? ` · Booking #${esc(p.booking_id)}` : " · Walk-in"}`
+      : `Booking #${esc(p.booking_id)} · not parked`;
+    const times = p.entry_at
+      ? `Entry ${esc(when(p.entry_at))} · ${p.exit_at ? `Exit ${esc(when(p.exit_at))}` : "still parked"}`
+      : `Booked ${esc(when(p.booking_start))} → ${esc(when(p.booking_end))}${p.booking_status ? ` (${esc(p.booking_status)})` : ""}`;
+    return `<strong>${head}</strong><br>${esc(p.vehicle_plate || "—")} · slot ${esc(p.slot_code || "—")}${p.area_name ? ` (${esc(p.area_name)})` : ""}${p.host_name ? ` · host ${esc(p.host_name)}` : ""}<br>${times}`;
+  }
+
+  function ticketCard(t) {
+    return `<article class="card ticket-card" data-open="${t.id}" tabindex="0" role="button" aria-label="Open ticket ${t.id}">
       <div class="card-head">
         <strong>#${esc(t.id)} · ${esc(t.subject)}</strong>
         <span class="tag s-${esc(t.status)}">${esc(LABEL[t.status])}</span>
       </div>
-      <p class="meta">${esc(t.category)} · ${handle ? `by ${esc(t.user_name)} (${esc(t.user_role)}) · ` : ""}${esc(when(t.created_at))}</p>
-      ${link}
-      <p>${esc(t.description)}</p>
-      ${t.response ? `<div class="reply"><strong>${esc(t.responder_name || "Response")}:</strong> ${esc(t.response)}
-        <span class="sub">${esc(when(t.responded_at))}</span></div>` : ""}
-      ${handle ? `<div class="dialog-actions"><button class="btn btn-sm btn-primary" type="button" data-respond="${t.id}">Respond</button></div>` : ""}
+      <p class="meta">${esc(t.category)} · ${esc(t.about || "")} · opened ${esc(when(t.created_at))}</p>
+      ${t.parking ? `<p class="meta">${esc(t.parking.vehicle_plate || "")} · slot ${esc(t.parking.slot_code || "—")}${t.parking.area_name ? ` (${esc(t.parking.area_name)})` : ""}</p>` : ""}
+      <p class="meta">${t.message_count} message${t.message_count === 1 ? "" : "s"} · last activity ${esc(when(t.last_message_at || t.updated_at))}</p>
     </article>`;
   }
 
-  function renderStats() {
-    const list = state.role === "admin" ? state.inbox : state.mine;
-    for (const s of Object.keys(LABEL)) $(`stat-${s}`).textContent = list.filter((t) => t.status === s).length;
-  }
-
   function render() {
-    $("mine-list").innerHTML = state.mine.map((t) => ticketCard(t, false)).join("")
-      || '<p class="empty">You have not raised any tickets.</p>';
-    const inbox = state.inbox.filter((t) => !state.inboxFilter || t.status === state.inboxFilter);
-    $("inbox-list").innerHTML = inbox.map((t) => ticketCard(t, true)).join("")
-      || '<p class="empty">No tickets here.</p>';
-    renderStats();
+    for (const s of Object.keys(LABEL)) $(`stat-${s}`).textContent = state.tickets.filter((t) => t.status === s).length;
+    const list = state.tickets.filter((t) => !state.filter || t.status === state.filter);
+    $("mine-list").innerHTML = list.map(ticketCard).join("")
+      || `<p class="empty">${state.tickets.length ? "No tickets with this status." : "You have not opened any tickets."}</p>`;
   }
 
   async function load() {
     $("message").textContent = "";
     try {
-      const jobs = [];
-      if (state.role !== "admin") jobs.push(call("/api/v1/support/mine").then((d) => { state.mine = d.tickets; }));
-      if (state.role !== "driver") jobs.push(call("/api/v1/support/inbox").then((d) => { state.inbox = d.tickets; }));
-      await Promise.all(jobs);
+      state.tickets = (await call("/api/v1/support/mine")).tickets;
       render();
     } catch (error) {
       $("message").textContent = error.message;
     }
   }
 
-  async function openNewTicket() {
+  function showParkingInfo() {
+    const option = state.options[Number($("t-parking").value)];
+    const box = $("t-parking-info");
+    if (!option) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = parkingSummary(option);
+  }
+
+  async function openNewTicket(preselect) {
     $("ticket-error").textContent = "";
     $("ticket-form").reset();
     $("ticket-dialog").showModal();
     try {
       const d = await call("/api/v1/support/sessions");
+      state.options = d.parkings;
       $("t-category").innerHTML = d.categories.map((c) => `<option>${esc(c)}</option>`).join("");
-      $("t-session").innerHTML = '<option value="">None</option>' + d.sessions.map((s) =>
-        `<option value="${s.id}">#${s.id} · ${esc(s.vehicle_plate)} · ${esc(s.slot_code)} · ${esc(when(s.entry_at))}</option>`).join("");
+      $("t-parking").innerHTML = '<option value="">Choose a completed parking…</option>'
+        + d.parkings.map((o, i) => `<option value="${i}">Parking #${o.session_id} · ${esc(o.vehicle_plate)} · ${esc(o.slot_code)} · left ${esc(when(o.exit_at))}</option>`).join("");
+      if (!state.options.length) $("ticket-error").textContent = "You have no completed parkings yet. A ticket can be opened after the vehicle has left.";
+      if (preselect != null) {
+        const idx = state.options.findIndex((o) => o.session_id === preselect);
+        if (idx >= 0) $("t-parking").value = String(idx);
+      }
+      showParkingInfo();
     } catch (error) {
       $("ticket-error").textContent = error.message;
     }
   }
 
-  $("new-ticket").addEventListener("click", openNewTicket);
+  function renderThread(data) {
+    const t = data.ticket;
+    state.current = t;
+    $("thread-eyebrow").textContent = `TICKET #${t.id} · ${t.category.toUpperCase()}`;
+    $("thread-status").className = `tag s-${t.status}`;
+    $("thread-status").textContent = LABEL[t.status];
+    $("thread-title").textContent = t.subject;
+    $("thread-parking").innerHTML = parkingSummary(t.parking);
+    $("thread-messages").innerHTML = data.messages.map((m) => `
+      <div class="bubble ${m.sender_role === "admin" ? "is-support" : "is-me"}">
+        <p class="bubble-head"><strong>${m.sender_role === "admin" ? "ParkingLagbe Support" : "You"}</strong> · ${esc(when(m.created_at))}</p>
+        <p>${esc(m.body)}</p>
+      </div>`).join("");
+    const closed = t.status === "resolved" || t.status === "rejected";
+    $("thread-reply-field").hidden = closed;
+    $("thread-send").hidden = closed;
+    $("thread-closed").hidden = !closed;
+    $("thread-error").textContent = "";
+    const box = $("thread-messages");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function openThread(id) {
+    try {
+      renderThread(await call(`/api/v1/support/${id}`));
+      $("thread-reply").value = "";
+      if (!$("thread-dialog").open) $("thread-dialog").showModal();
+    } catch (error) {
+      $("message").textContent = error.message;
+    }
+  }
+
+  $("new-ticket").addEventListener("click", () => openNewTicket());
+  $("t-parking").addEventListener("change", showParkingInfo);
   document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 
   $("ticket-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const session = $("t-session").value;
+    const option = state.options[Number($("t-parking").value)];
+    if (!option) { $("ticket-error").textContent = "Choose the completed parking this ticket is about."; return; }
     try {
       const { ticket } = await call("/api/v1/support", {
         method: "POST",
         body: {
-          category: $("t-category").value, subject: $("t-subject").value,
-          description: $("t-description").value, session_id: session ? Number(session) : null,
+          category: $("t-category").value, subject: $("t-subject").value, description: $("t-description").value,
+          session_id: option.session_id,
         },
       });
       $("ticket-dialog").close();
-      toast(`Ticket #${ticket.id} submitted`);
+      toast(`Ticket #${ticket.id} sent to support`);
       await load();
     } catch (error) {
       $("ticket-error").textContent = error.message;
     }
   });
 
-  $("inbox-list").addEventListener("click", (e) => {
-    const id = Number(e.target.closest("[data-respond]")?.dataset.respond);
-    state.current = state.inbox.find((t) => t.id === id);
-    if (!state.current) return;
-    const t = state.current;
-    $("respond-title").textContent = `#${t.id} · ${t.subject}`;
-    $("respond-summary").innerHTML = `<strong>${esc(t.category)}</strong> from ${esc(t.user_name)}<br>${esc(t.description)}`;
-    $("r-status").value = t.status === "open" ? "in_review" : t.status;
-    $("r-response").value = t.response || "";
-    $("respond-error").textContent = "";
-    $("respond-dialog").showModal();
+  $("mine-list").addEventListener("click", (e) => {
+    const card = e.target.closest("[data-open]");
+    if (card) openThread(Number(card.dataset.open));
+  });
+  $("mine-list").addEventListener("keydown", (e) => {
+    const card = e.target.closest("[data-open]");
+    if (card && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openThread(Number(card.dataset.open)); }
   });
 
-  $("respond-form").addEventListener("submit", async (e) => {
+  $("thread-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const body = $("thread-reply").value.trim();
+    if (!body) { $("thread-error").textContent = "Write a message."; return; }
     try {
-      await call(`/api/v1/support/${state.current.id}`, {
-        method: "PATCH", body: { status: $("r-status").value, response: $("r-response").value },
-      });
-      $("respond-dialog").close();
-      toast("Ticket updated");
+      renderThread(await call(`/api/v1/support/${state.current.id}/messages`, { method: "POST", body: { body } }));
+      $("thread-reply").value = "";
       await load();
     } catch (error) {
-      $("respond-error").textContent = error.message;
+      $("thread-error").textContent = error.message;
     }
   });
 
-  document.querySelectorAll("[data-inbox]").forEach((chip) => chip.addEventListener("click", () => {
-    state.inboxFilter = chip.dataset.inbox;
-    document.querySelectorAll("[data-inbox]").forEach((c) => c.classList.toggle("is-on", c === chip));
+  document.querySelectorAll("[data-filter]").forEach((chip) => chip.addEventListener("click", () => {
+    state.filter = chip.dataset.filter;
+    document.querySelectorAll("[data-filter]").forEach((c) => c.classList.toggle("is-on", c === chip));
     render();
   }));
 
   (async () => {
     try {
       const user = await M4.start({ roles: ["driver", "host", "admin"], active: "members/member_4/support.html" });
-      state.role = user.role;
-      if (user.role !== "driver") {
-        $("inbox-section").hidden = false;
-        $("inbox-title").textContent = user.role === "host" ? "Tickets about my slots" : "All tickets";
-      }
-      if (user.role === "admin") {
-        $("mine-section").hidden = true;
-        $("new-ticket").hidden = true;
-        $("page-lead").textContent = "Every ticket raised by drivers and hosts. Respond and set the status.";
+      if (user.role === "admin") { location.replace("../../admin/support-tickets.html"); return; }
+      if (user.role === "host") {
+        $("page-lead").textContent = "Had a problem with a parking on your slots (a driver misusing a slot, a wrong plate reading, a payment issue)? After the vehicle has left, open a ticket about that parking. The ParkingLagbe support team (system admin) replies here.";
       }
       await load();
+      const ticket = Number(new URLSearchParams(location.search).get("ticket"));
+      if (ticket) openThread(ticket);
     } catch (error) {
       $("message").textContent = error.message;
     }

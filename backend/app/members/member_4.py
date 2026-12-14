@@ -7,22 +7,25 @@ Module 1 F4 - Vehicle Parking History (driver)
                                                    Optional ?date_from=&date_to= (ISO datetimes)
 
 Module 2 F4 - Ratings & Reviews + Support Tickets (driver and host)
-    GET  /api/v1/reviews/mine                      sessions I can still rate, reviews I gave,
-                                                   reviews I received, my average
-    POST /api/v1/reviews                           rate a completed session (1-5 stars + text)
+    GET  /api/v1/reviews/mine                      finished parkings I can still rate, reviews I
+                                                   gave, reviews I received, my average
+    POST /api/v1/reviews                           rate a finished parking (1-5 stars + text)
     PUT  /api/v1/reviews/{id}                      edit my own review (no replies exist)
     GET  /api/v1/reviews/slots                     average host rating per slot, for the
                                                    availability and booking screens
-    GET  /api/v1/support/sessions                  my recent sessions (to attach to a ticket)
-    GET  /api/v1/support/mine                      tickets I raised, with their responses
-    POST /api/v1/support                           raise a ticket
-    GET  /api/v1/support/inbox                     host: tickets about my slots;
-                                                   admin: every ticket
-    PATCH /api/v1/support/{id}                     host/admin: set status + response
+    GET  /api/v1/support/sessions                  my completed parkings a ticket can be about
+    GET  /api/v1/support/mine                      tickets I opened
+    POST /api/v1/support                           open a ticket about one completed parking
+    GET  /api/v1/support/{id}                      a ticket with its conversation (owner or admin)
+    POST /api/v1/support/{id}/messages             add a message (owner while not closed; admin)
+    GET  /api/v1/support/inbox                     admin: every ticket (?status=&q=) + counts
+    PATCH /api/v1/support/{id}                     admin: set status (+ optional reply)
 
-    Each side rates the other once per completed session (driver -> host,
-    host -> driver) and can edit that review later. Ticket status is one of
-    open, in_review, resolved, rejected.
+    A parking is finished when the attendant (with Abrar's plate reader)
+    records the vehicle's exit; until then it is still running. After that
+    each side rates the other once (driver -> host, host -> driver) and can
+    edit the review later. Every ticket, from drivers and hosts, goes to the
+    system admin. Status: open, in_review, resolved, rejected.
 
 Module 3 F4 - Fine Calculation & Violation Tracking
     GET  /api/v1/fines                             driver: my fines (?status=)
@@ -138,10 +141,67 @@ def ensure_member_4_schema() -> None:
     try:
         for statement in statements:
             cursor.execute(statement)
+        # Ratings: one per finished parking (an entry the attendant / plate reader
+        # closed with an exit) and per side. `ratings` replaces the first `reviews`
+        # table; its rows are copied over (INSERT IGNORE keeps this idempotent).
+        cursor.execute("""CREATE TABLE IF NOT EXISTS ratings (
+            id INT AUTO_INCREMENT PRIMARY KEY, booking_id INT NULL, session_id INT NULL,
+            reviewer_id INT NOT NULL, reviewee_id INT NOT NULL,
+            direction VARCHAR(20) NOT NULL, rating TINYINT NOT NULL, comment VARCHAR(1000) NULL,
+            created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+            UNIQUE KEY ux_ratings_session (session_id, reviewer_id),
+            INDEX ix_ratings_reviewee (reviewee_id), INDEX ix_ratings_reviewer (reviewer_id))""")
+        if _has_index(cursor, "ratings", "ux_ratings_booking"):  # earlier draft keyed by booking
+            cursor.execute("ALTER TABLE ratings DROP INDEX ux_ratings_booking")
+        # Ratings saved against a booking only: attach the booking's finished parking.
+        cursor.execute("""UPDATE IGNORE ratings r SET session_id = (
+                              SELECT MIN(x.id) FROM parking_sessions x
+                              WHERE x.booking_id = r.booking_id AND x.exit_at IS NOT NULL)
+                          WHERE r.session_id IS NULL AND r.booking_id IS NOT NULL""")
+        cursor.execute("""INSERT IGNORE INTO ratings (booking_id, session_id, reviewer_id, reviewee_id,
+                             direction, rating, comment, created_at, updated_at)
+                          SELECT p.booking_id, r.session_id, r.reviewer_id, r.reviewee_id, r.direction,
+                                 r.rating, r.comment, r.created_at, r.updated_at
+                          FROM reviews r JOIN parking_sessions p ON p.id = r.session_id""")
+        _add_column(cursor, "support_tickets", "booking_id", "INT NULL")
+        # Conversation of a ticket (the user and the system admin).
+        cursor.execute("""CREATE TABLE IF NOT EXISTS ticket_messages (
+            id INT AUTO_INCREMENT PRIMARY KEY, ticket_id INT NOT NULL, sender_id INT NOT NULL,
+            sender_role VARCHAR(20) NOT NULL, body VARCHAR(2000) NOT NULL, created_at DATETIME NOT NULL,
+            INDEX ix_ticket_messages_ticket (ticket_id, created_at))""")
+        # Older tickets: their description (and any reply) become the first messages.
+        cursor.execute("""INSERT INTO ticket_messages (ticket_id, sender_id, sender_role, body, created_at)
+                          SELECT t.id, t.user_id, t.user_role, t.description, t.created_at
+                          FROM support_tickets t
+                          WHERE NOT EXISTS (SELECT 1 FROM ticket_messages m WHERE m.ticket_id = t.id)""")
+        cursor.execute("""INSERT INTO ticket_messages (ticket_id, sender_id, sender_role, body, created_at)
+                          SELECT t.id, t.responded_by, 'admin', t.response, t.responded_at
+                          FROM support_tickets t
+                          WHERE t.response IS NOT NULL AND t.responded_by IS NOT NULL
+                            AND t.responded_at IS NOT NULL
+                            AND (SELECT COUNT(*) FROM ticket_messages m WHERE m.ticket_id = t.id) = 1""")
         db.commit()
     finally:
         cursor.close()
         db.close()
+
+
+def _has_index(cursor, table: str, index: str) -> bool:
+    cursor.execute("""SELECT COUNT(*) FROM information_schema.STATISTICS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND INDEX_NAME = %s""",
+                   (table, index))
+    row = cursor.fetchone()
+    return bool(row[0] if not isinstance(row, dict) else list(row.values())[0])
+
+
+def _add_column(cursor, table: str, column: str, definition: str) -> None:
+    cursor.execute("""SELECT COUNT(*) FROM information_schema.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s""",
+                   (table, column))
+    row = cursor.fetchone()
+    count = row[0] if not isinstance(row, dict) else list(row.values())[0]
+    if not count:
+        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 # ---------------------------------------------------------------------------
@@ -627,8 +687,81 @@ def waive_fine(violation_id: int, payload: WaiveRequest, host: CurrentHost) -> d
 
 
 # ---------------------------------------------------------------------------
+# Shared: "a parking" = one stay of a vehicle in a slot (parking_sessions row).
+# It is finished when the attendant (after the plate reader) records the exit.
+# ---------------------------------------------------------------------------
+
+PARKINGS = f"""
+    SELECT p.id AS session_id, p.booking_id, p.vehicle_plate, p.entry_at, p.exit_at,
+           s.code AS slot_code, s.floor, a.name AS area_name, s.host_id, hu.full_name AS host_name,
+           {SESSION_DRIVER} AS driver_id
+    FROM parking_sessions p JOIN slots s ON s.id = p.slot_id
+    JOIN parking_areas a ON a.id = s.area_id
+    LEFT JOIN users hu ON hu.id = s.host_id
+"""
+# Kept for older imports: same columns under the old names.
+SESSION_PARTIES = f"""
+    SELECT p.id, p.booking_id, p.vehicle_plate, p.entry_at, p.exit_at, s.code AS slot_code,
+           a.name AS area_name, s.host_id, {SESSION_DRIVER} AS driver_id
+    FROM parking_sessions p JOIN slots s ON s.id = p.slot_id
+    JOIN parking_areas a ON a.id = s.area_id
+"""
+
+
+def _side(row: dict, user: dict) -> str | None:
+    """'driver_to_host' / 'host_to_driver' if this user took part in the parking."""
+    if user["role"] == "driver" and row.get("driver_id") == user["id"]:
+        return "driver_to_host"
+    if user["role"] == "host" and row.get("host_id") == user["id"]:
+        return "host_to_driver"
+    return None
+
+
+_session_side = _side  # older name
+
+
+def _my_parkings(cursor, user: dict, *, finished_only: bool, limit: int = 60) -> list[dict]:
+    """Parkings this driver made, or that happened on this host's slots (newest first)."""
+    done = " AND x.exit_at IS NOT NULL" if finished_only else ""
+    if user["role"] == "driver":
+        cursor.execute(f"SELECT * FROM ({PARKINGS}) x WHERE x.driver_id = %s{done}"
+                       " ORDER BY COALESCE(x.exit_at, x.entry_at) DESC LIMIT %s", (user["id"], limit))
+    else:
+        cursor.execute(f"SELECT * FROM ({PARKINGS}) x WHERE x.host_id = %s{done}"
+                       " ORDER BY COALESCE(x.exit_at, x.entry_at) DESC LIMIT %s", (user["id"], limit))
+    return list(cursor.fetchall())
+
+
+def _parking(cursor, session_id: int) -> dict | None:
+    cursor.execute(f"SELECT * FROM ({PARKINGS}) x WHERE x.session_id = %s", (session_id,))
+    return cursor.fetchone()
+
+
+def _minutes_between(start, end) -> int | None:
+    if not start or not end:
+        return None
+    return max(0, int((end - start).total_seconds() // 60))
+
+
+def _parking_out(row: dict) -> dict:
+    return {"session_id": row["session_id"], "booking_id": row["booking_id"],
+            "label": f"Parking #{row['session_id']}" + (f" · Booking #{row['booking_id']}" if row["booking_id"] else " · Walk-in"),
+            "vehicle_plate": row["vehicle_plate"], "slot_code": row["slot_code"],
+            "floor": row.get("floor"), "area_name": row["area_name"], "host_name": row.get("host_name"),
+            "entry_at": as_utc(row["entry_at"]), "exit_at": as_utc(row["exit_at"]),
+            "duration_minutes": _minutes_between(row["entry_at"], row["exit_at"]),
+            "status": "completed" if row["exit_at"] else "parked"}
+
+
+# ---------------------------------------------------------------------------
 # Module 2 F4: ratings & reviews
 # ---------------------------------------------------------------------------
+#
+# A parking can be rated only after it is finished: the attendant (with the
+# plate reader) recorded the vehicle's exit. While the vehicle is inside the
+# parking is still running (and any overstay turns into a fine at exit).
+# The driver rates the host and the host rates the driver, once each per
+# parking; a review can be edited later, there are no replies.
 
 
 class ReviewIn(BaseModel):
@@ -652,30 +785,13 @@ class ReviewUpdate(BaseModel):
         return clean_text(value)
 
 
-SESSION_PARTIES = f"""
-    SELECT p.id, p.vehicle_plate, p.entry_at, p.exit_at, s.code AS slot_code,
-           a.name AS area_name, s.host_id, {SESSION_DRIVER} AS driver_id
-    FROM parking_sessions p JOIN slots s ON s.id = p.slot_id
-    JOIN parking_areas a ON a.id = s.area_id
-"""
-
-
-def _session_side(row: dict, user: dict) -> str | None:
-    """'driver_to_host' / 'host_to_driver' if this user took part in the session."""
-    if user["role"] == "driver" and row["driver_id"] == user["id"]:
-        return "driver_to_host"
-    if user["role"] == "host" and row["host_id"] == user["id"]:
-        return "host_to_driver"
-    return None
-
-
 def _averages(cursor, user_ids: list[int]) -> dict[int, dict]:
     ids = sorted({int(i) for i in user_ids if i})
     if not ids:
         return {}
     marks = ",".join(["%s"] * len(ids))
     cursor.execute(f"""SELECT reviewee_id, ROUND(AVG(rating), 1) AS avg, COUNT(*) AS n
-                       FROM reviews WHERE reviewee_id IN ({marks}) GROUP BY reviewee_id""", tuple(ids))
+                       FROM ratings WHERE reviewee_id IN ({marks}) GROUP BY reviewee_id""", tuple(ids))
     out = {i: {"average": None, "count": 0} for i in ids}
     for r in cursor.fetchall():
         out[int(r["reviewee_id"])] = {"average": float(r["avg"]), "count": int(r["n"])}
@@ -683,23 +799,29 @@ def _averages(cursor, user_ids: list[int]) -> dict[int, dict]:
 
 
 REVIEW_SELECT = """
-    SELECT r.id, r.session_id, r.reviewer_id, r.reviewee_id, r.direction, r.rating, r.comment,
-           r.created_at, r.updated_at, ur.full_name AS reviewer_name, ue.full_name AS reviewee_name,
-           p.vehicle_plate, p.exit_at, s.code AS slot_code, a.name AS area_name
-    FROM reviews r
+    SELECT r.id, r.booking_id, r.session_id, r.reviewer_id, r.reviewee_id, r.direction, r.rating,
+           r.comment, r.created_at, r.updated_at,
+           ur.full_name AS reviewer_name, ue.full_name AS reviewee_name,
+           COALESCE(p.vehicle_plate, b.vehicle_plate) AS vehicle_plate,
+           p.entry_at, COALESCE(p.exit_at, b.end_at) AS exit_at,
+           s.code AS slot_code, a.name AS area_name
+    FROM ratings r
     JOIN users ur ON ur.id = r.reviewer_id JOIN users ue ON ue.id = r.reviewee_id
-    JOIN parking_sessions p ON p.id = r.session_id
-    JOIN slots s ON s.id = p.slot_id JOIN parking_areas a ON a.id = s.area_id
+    LEFT JOIN parking_sessions p ON p.id = r.session_id
+    LEFT JOIN bookings b ON b.id = r.booking_id
+    LEFT JOIN slots s ON s.id = COALESCE(p.slot_id, b.slot_id)
+    LEFT JOIN parking_areas a ON a.id = s.area_id
 """
 
 
 def _review_out(r: dict) -> dict:
-    return {"id": r["id"], "session_id": r["session_id"], "direction": r["direction"],
-            "rating": int(r["rating"]), "comment": r["comment"],
+    label = f"Parking #{r['session_id']}" if r["session_id"] else f"Booking #{r['booking_id']}"
+    return {"id": r["id"], "session_id": r["session_id"], "booking_id": r["booking_id"], "label": label,
+            "direction": r["direction"], "rating": int(r["rating"]), "comment": r["comment"],
             "reviewer_name": r["reviewer_name"], "reviewee_name": r["reviewee_name"],
-            "reviewee_id": r["reviewee_id"],
-            "vehicle_plate": r["vehicle_plate"], "slot_code": r["slot_code"],
-            "area_name": r["area_name"], "exit_at": as_utc(r["exit_at"]),
+            "reviewee_id": r["reviewee_id"], "vehicle_plate": r["vehicle_plate"],
+            "slot_code": r["slot_code"], "area_name": r["area_name"],
+            "entry_at": as_utc(r["entry_at"]), "exit_at": as_utc(r["exit_at"]),
             "created_at": as_utc(r["created_at"]), "updated_at": as_utc(r["updated_at"]),
             "edited": r["updated_at"] != r["created_at"]}
 
@@ -709,46 +831,42 @@ def my_reviews(user: CurrentDriverOrHost) -> dict:
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        if user["role"] == "driver":
-            where = f"p.exit_at IS NOT NULL AND {SESSION_DRIVER} = %s"
-        else:
-            where = "p.exit_at IS NOT NULL AND s.host_id = %s"
-        cursor.execute(SESSION_PARTIES + f"""
-            LEFT JOIN reviews r ON r.session_id = p.id AND r.reviewer_id = %s
-            WHERE {where} AND r.id IS NULL ORDER BY p.exit_at DESC LIMIT 50""",
-                       (user["id"], user["id"]))
+        cursor.execute("SELECT session_id FROM ratings WHERE reviewer_id = %s AND session_id IS NOT NULL",
+                       (user["id"],))
+        rated = {r["session_id"] for r in cursor.fetchall()}
         to_rate = []
-        for row in cursor.fetchall():
+        for row in _my_parkings(cursor, user, finished_only=True):
+            if row["session_id"] in rated:
+                continue
             other = row["host_id"] if user["role"] == "driver" else row["driver_id"]
             if not other:  # walk-in of an unregistered vehicle, or a slot without a host
                 continue
-            to_rate.append({"session_id": row["id"], "vehicle_plate": row["vehicle_plate"],
-                            "slot_code": row["slot_code"], "area_name": row["area_name"],
-                            "entry_at": as_utc(row["entry_at"]), "exit_at": as_utc(row["exit_at"]),
-                            "other_id": other})
-        cursor.execute(REVIEW_SELECT + " WHERE r.reviewer_id = %s ORDER BY r.updated_at DESC",
+            to_rate.append({**_parking_out(row), "other_id": other})
+        cursor.execute(f"""SELECT COUNT(*) AS n FROM ({PARKINGS}) x
+                           WHERE x.exit_at IS NULL AND x.{'driver_id' if user['role'] == 'driver' else 'host_id'} = %s""",
                        (user["id"],))
+        running = int(cursor.fetchone()["n"])
+
+        cursor.execute(REVIEW_SELECT + " WHERE r.reviewer_id = %s ORDER BY r.updated_at DESC", (user["id"],))
         given = [_review_out(r) for r in cursor.fetchall()]
-        cursor.execute(REVIEW_SELECT + " WHERE r.reviewee_id = %s ORDER BY r.updated_at DESC",
-                       (user["id"],))
+        cursor.execute(REVIEW_SELECT + " WHERE r.reviewee_id = %s ORDER BY r.updated_at DESC", (user["id"],))
         received = [_review_out(r) for r in cursor.fetchall()]
 
         others = [t["other_id"] for t in to_rate] + [g["reviewee_id"] for g in given]
         averages = _averages(cursor, others + [user["id"]])
+        names = {}
         if others:
-            marks = ",".join(["%s"] * len(set(others)))
-            cursor.execute(f"SELECT id, full_name FROM users WHERE id IN ({marks})",
-                           tuple(sorted(set(others))))
+            ids = sorted(set(others))
+            cursor.execute(f"SELECT id, full_name FROM users WHERE id IN ({','.join(['%s'] * len(ids))})",
+                           tuple(ids))
             names = {r["id"]: r["full_name"] for r in cursor.fetchall()}
-        else:
-            names = {}
         for t in to_rate:
             t["other_name"] = names.get(t["other_id"], "")
             t["other_rating"] = averages.get(t["other_id"])
         for g in given:
             g["reviewee_rating"] = averages.get(g["reviewee_id"])
         return {"role": user["role"], "me": averages.get(user["id"], {"average": None, "count": 0}),
-                "to_rate": to_rate, "given": given, "received": received}
+                "to_rate": to_rate, "running": running, "given": given, "received": received}
     finally:
         cursor.close()
         db.close()
@@ -759,27 +877,26 @@ def create_review(payload: ReviewIn, user: CurrentDriverOrHost) -> dict:
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute(SESSION_PARTIES + " WHERE p.id = %s", (payload.session_id,))
-        row = cursor.fetchone()
-        side = _session_side(row, user) if row else None
+        row = _parking(cursor, payload.session_id)
+        side = _side(row, user) if row else None
         if row is None or side is None:
-            raise HTTPException(status_code=404, detail="Parking session not found among yours.")
+            raise HTTPException(status_code=404, detail="Parking not found among yours.")
         if row["exit_at"] is None:
-            raise HTTPException(status_code=409, detail="You can rate only after the parking session is completed.")
+            raise HTTPException(status_code=409, detail=(
+                "This parking is still running. You can rate it after the vehicle has left."))
         reviewee = row["host_id"] if side == "driver_to_host" else row["driver_id"]
         if not reviewee:
-            raise HTTPException(status_code=409, detail="There is no account to rate for this session.")
-        cursor.execute("SELECT id FROM reviews WHERE session_id = %s AND reviewer_id = %s",
+            raise HTTPException(status_code=409, detail="There is no account to rate for this parking.")
+        cursor.execute("SELECT id FROM ratings WHERE session_id = %s AND reviewer_id = %s",
                        (payload.session_id, user["id"]))
         if cursor.fetchone():
-            raise HTTPException(status_code=409, detail=(
-                "You already rated this session. Edit your review instead."))
+            raise HTTPException(status_code=409, detail="You already rated this parking. Edit your review instead.")
         now = utcnow()
-        cursor.execute("""INSERT INTO reviews (session_id, reviewer_id, reviewee_id, direction, rating,
-                                               comment, created_at, updated_at)
-                          VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-                       (payload.session_id, user["id"], reviewee, side, payload.rating,
-                        payload.comment, now, now))
+        cursor.execute("""INSERT INTO ratings (booking_id, session_id, reviewer_id, reviewee_id, direction,
+                                               rating, comment, created_at, updated_at)
+                          VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                       (row["booking_id"], row["session_id"], user["id"], reviewee, side,
+                        payload.rating, payload.comment, now, now))
         review_id = cursor.lastrowid
         db.commit()
         cursor.execute(REVIEW_SELECT + " WHERE r.id = %s", (review_id,))
@@ -787,7 +904,7 @@ def create_review(payload: ReviewIn, user: CurrentDriverOrHost) -> dict:
     except Exception as exc:
         db.rollback()
         if getattr(exc, "errno", None) == 1062:
-            raise HTTPException(status_code=409, detail="You already rated this session.") from exc
+            raise HTTPException(status_code=409, detail="You already rated this parking.") from exc
         raise
     finally:
         cursor.close()
@@ -799,11 +916,10 @@ def update_review(review_id: int, payload: ReviewUpdate, user: CurrentDriverOrHo
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute("SELECT id FROM reviews WHERE id = %s AND reviewer_id = %s",
-                       (review_id, user["id"]))
+        cursor.execute("SELECT id FROM ratings WHERE id = %s AND reviewer_id = %s", (review_id, user["id"]))
         if cursor.fetchone() is None:
             raise HTTPException(status_code=404, detail="Review not found among yours.")
-        cursor.execute("UPDATE reviews SET rating = %s, comment = %s, updated_at = %s WHERE id = %s",
+        cursor.execute("UPDATE ratings SET rating = %s, comment = %s, updated_at = %s WHERE id = %s",
                        (payload.rating, payload.comment, utcnow(), review_id))
         db.commit()
         cursor.execute(REVIEW_SELECT + " WHERE r.id = %s", (review_id,))
@@ -821,7 +937,7 @@ def slot_ratings(user: CurrentSupportUser) -> dict:
     try:
         cursor.execute("""SELECT s.id AS slot_id, s.host_id, ROUND(AVG(r.rating), 1) AS avg,
                                  COUNT(r.id) AS n
-                          FROM slots s LEFT JOIN reviews r
+                          FROM slots s LEFT JOIN ratings r
                             ON r.reviewee_id = s.host_id AND r.direction = 'driver_to_host'
                           WHERE s.host_id IS NOT NULL GROUP BY s.id, s.host_id""")
         return {"slots": {str(r["slot_id"]): {"host_id": r["host_id"],
@@ -836,6 +952,15 @@ def slot_ratings(user: CurrentSupportUser) -> dict:
 # ---------------------------------------------------------------------------
 # Module 2 F4: support tickets
 # ---------------------------------------------------------------------------
+#
+# A driver or a host opens a ticket about one particular completed parking
+# (the vehicle has left and its exit is recorded). Every ticket goes to
+# the system admin, who sees which parking it is about, replies in the
+# ticket's conversation and moves it Open -> In Review -> Resolved / Rejected.
+# The person who opened it can add messages until it is resolved or rejected.
+
+CurrentAdmin = Annotated[dict, Depends(require_roles("admin"))]
+CLOSED = ("resolved", "rejected")
 
 
 class TicketIn(BaseModel):
@@ -844,6 +969,7 @@ class TicketIn(BaseModel):
     subject: str = Field(min_length=3, max_length=150)
     description: str = Field(min_length=10, max_length=2000)
     session_id: int | None = Field(default=None, gt=0)
+    booking_id: int | None = Field(default=None, gt=0)
 
     @field_validator("subject")
     @classmethod
@@ -862,6 +988,18 @@ class TicketIn(BaseModel):
         return text
 
 
+class TicketMessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("body")
+    @classmethod
+    def _body(cls, value: str) -> str:
+        text = str(value).strip()
+        if not text:
+            raise ValueError("Write a message.")
+        return text
+
+
 class TicketUpdate(BaseModel):
     status: Literal["open", "in_review", "resolved", "rejected"]
     response: str | None = Field(default=None, max_length=2000)
@@ -874,38 +1012,84 @@ class TicketUpdate(BaseModel):
 
 
 TICKET_SELECT = """
-    SELECT t.*, u.full_name AS user_name, r.full_name AS responder_name,
-           p.vehicle_plate, s.code AS slot_code, a.name AS area_name
+    SELECT t.*, u.full_name AS user_name, u.email AS user_email, u.phone AS user_phone,
+           COALESCE(p.vehicle_plate, b.vehicle_plate) AS vehicle_plate,
+           p.entry_at, p.exit_at, b.start_at AS booking_start, b.end_at AS booking_end,
+           b.status AS booking_status, COALESCE(p.booking_id, t.booking_id) AS any_booking_id,
+           s.code AS slot_code, s.floor, a.name AS area_name, hu.full_name AS host_name,
+           (SELECT COUNT(*) FROM ticket_messages m WHERE m.ticket_id = t.id) AS message_count,
+           (SELECT MAX(m.created_at) FROM ticket_messages m WHERE m.ticket_id = t.id) AS last_message_at
     FROM support_tickets t JOIN users u ON u.id = t.user_id
-    LEFT JOIN users r ON r.id = t.responded_by
     LEFT JOIN parking_sessions p ON p.id = t.session_id
-    LEFT JOIN slots s ON s.id = p.slot_id LEFT JOIN parking_areas a ON a.id = s.area_id
+    LEFT JOIN bookings b ON b.id = COALESCE(t.booking_id, p.booking_id)
+    LEFT JOIN slots s ON s.id = COALESCE(p.slot_id, b.slot_id)
+    LEFT JOIN parking_areas a ON a.id = s.area_id
+    LEFT JOIN users hu ON hu.id = s.host_id
 """
 
 
 def _ticket_out(t: dict) -> dict:
+    if t["session_id"]:
+        about = f"Parking #{t['session_id']}"
+    elif t.get("booking_id"):
+        about = f"Booking #{t['booking_id']}"
+    else:
+        about = None
     return {"id": t["id"], "user_name": t["user_name"], "user_role": t["user_role"],
+            "user_email": t.get("user_email"), "user_phone": t.get("user_phone"),
             "category": t["category"], "subject": t["subject"], "description": t["description"],
-            "session_id": t["session_id"], "vehicle_plate": t["vehicle_plate"],
-            "slot_code": t["slot_code"], "area_name": t["area_name"], "status": t["status"],
-            "response": t["response"], "responder_name": t["responder_name"],
-            "responded_at": as_utc(t["responded_at"]), "created_at": as_utc(t["created_at"]),
-            "updated_at": as_utc(t["updated_at"])}
+            "status": t["status"], "about": about,
+            "parking": {"session_id": t["session_id"], "booking_id": t.get("any_booking_id"),
+                        "vehicle_plate": t["vehicle_plate"], "slot_code": t["slot_code"],
+                        "floor": t.get("floor"), "area_name": t["area_name"], "host_name": t.get("host_name"),
+                        "entry_at": as_utc(t.get("entry_at")), "exit_at": as_utc(t.get("exit_at")),
+                        "booking_start": as_utc(t.get("booking_start")), "booking_end": as_utc(t.get("booking_end")),
+                        "booking_status": t.get("booking_status")} if about else None,
+            "message_count": int(t.get("message_count") or 0),
+            "last_message_at": as_utc(t.get("last_message_at")),
+            "created_at": as_utc(t["created_at"]), "updated_at": as_utc(t["updated_at"])}
+
+
+def _messages(cursor, ticket_id: int) -> list[dict]:
+    cursor.execute("""SELECT m.id, m.sender_role, m.body, m.created_at, u.full_name AS sender_name
+                      FROM ticket_messages m LEFT JOIN users u ON u.id = m.sender_id
+                      WHERE m.ticket_id = %s ORDER BY m.created_at, m.id""", (ticket_id,))
+    return [{"id": m["id"], "sender_role": m["sender_role"],
+             "sender_name": "ParkingLagbe Support" if m["sender_role"] == "admin" else m["sender_name"],
+             "body": m["body"], "created_at": as_utc(m["created_at"])} for m in cursor.fetchall()]
+
+
+def _ticket_for(cursor, ticket_id: int, user: dict) -> dict:
+    """A ticket the user may see: their own, or any for the admin."""
+    if user["role"] == "admin":
+        cursor.execute(TICKET_SELECT + " WHERE t.id = %s", (ticket_id,))
+    else:
+        cursor.execute(TICKET_SELECT + " WHERE t.id = %s AND t.user_id = %s", (ticket_id, user["id"]))
+    row = cursor.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Ticket not found.")
+    return row
+
+
+def _add_message(cursor, ticket_id: int, user: dict, body: str) -> None:
+    now = utcnow()
+    cursor.execute("""INSERT INTO ticket_messages (ticket_id, sender_id, sender_role, body, created_at)
+                      VALUES (%s, %s, %s, %s, %s)""", (ticket_id, user["id"], user["role"], body, now))
+    if user["role"] == "admin":
+        cursor.execute("""UPDATE support_tickets SET response = %s, responded_by = %s, responded_at = %s,
+                          updated_at = %s WHERE id = %s""", (body, user["id"], now, now, ticket_id))
+    else:
+        cursor.execute("UPDATE support_tickets SET updated_at = %s WHERE id = %s", (now, ticket_id))
 
 
 @support_router.get("/sessions")
-def ticket_sessions(user: CurrentDriverOrHost) -> dict:
+def ticket_parkings(user: CurrentDriverOrHost) -> dict:
+    """The completed parkings (vehicle has left) a ticket can be about."""
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        where = f"{SESSION_DRIVER} = %s" if user["role"] == "driver" else "s.host_id = %s"
-        cursor.execute(SESSION_PARTIES + f" WHERE {where} ORDER BY p.entry_at DESC LIMIT 30",
-                       (user["id"],))
-        return {"sessions": [{"id": r["id"], "vehicle_plate": r["vehicle_plate"],
-                              "slot_code": r["slot_code"], "area_name": r["area_name"],
-                              "entry_at": as_utc(r["entry_at"]), "exit_at": as_utc(r["exit_at"])}
-                             for r in cursor.fetchall()],
-                "categories": list(TICKET_CATEGORIES)}
+        parkings = [_parking_out(r) for r in _my_parkings(cursor, user, finished_only=True, limit=40)]
+        return {"parkings": parkings, "bookings": [], "categories": list(TICKET_CATEGORIES)}
     finally:
         cursor.close()
         db.close()
@@ -916,10 +1100,8 @@ def my_tickets(user: CurrentDriverOrHost) -> dict:
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        cursor.execute(TICKET_SELECT + " WHERE t.user_id = %s ORDER BY t.updated_at DESC",
-                       (user["id"],))
-        return {"tickets": [_ticket_out(t) for t in cursor.fetchall()],
-                "categories": list(TICKET_CATEGORIES)}
+        cursor.execute(TICKET_SELECT + " WHERE t.user_id = %s ORDER BY t.updated_at DESC", (user["id"],))
+        return {"tickets": [_ticket_out(t) for t in cursor.fetchall()], "categories": list(TICKET_CATEGORIES)}
     finally:
         cursor.close()
         db.close()
@@ -927,25 +1109,29 @@ def my_tickets(user: CurrentDriverOrHost) -> dict:
 
 @support_router.post("", status_code=201)
 def create_ticket(payload: TicketIn, user: CurrentDriverOrHost) -> dict:
+    if not payload.session_id:
+        raise HTTPException(status_code=422, detail="Choose the completed parking this ticket is about.")
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        host_id = None
-        if payload.session_id:
-            cursor.execute(SESSION_PARTIES + " WHERE p.id = %s", (payload.session_id,))
-            row = cursor.fetchone()
-            if row is None or _session_side(row, user) is None:
-                raise HTTPException(status_code=404, detail="Parking session not found among yours.")
-            # A driver's ticket about a session goes to that slot's host;
-            # a host's own tickets go to the system admin.
-            host_id = row["host_id"] if user["role"] == "driver" else None
+        row = _parking(cursor, payload.session_id)
+        if row is None or _side(row, user) is None:
+            raise HTTPException(status_code=404, detail="Parking not found among yours.")
+        if row["exit_at"] is None:
+            raise HTTPException(status_code=409, detail=(
+                "This parking is still running. You can open a ticket after the vehicle has left."))
+        session_id, booking_id, host_id = row["session_id"], row["booking_id"], row["host_id"]
         now = utcnow()
         cursor.execute("""INSERT INTO support_tickets (user_id, user_role, category, subject, description,
-                                                       session_id, host_id, status, created_at, updated_at)
-                          VALUES (%s, %s, %s, %s, %s, %s, %s, 'open', %s, %s)""",
-                       (user["id"], user["role"], payload.category, payload.subject,
-                        payload.description, payload.session_id, host_id, now, now))
+                                                       session_id, booking_id, host_id, status,
+                                                       created_at, updated_at)
+                          VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'open', %s, %s)""",
+                       (user["id"], user["role"], payload.category, payload.subject, payload.description,
+                        session_id, booking_id, host_id, now, now))
         ticket_id = cursor.lastrowid
+        cursor.execute("""INSERT INTO ticket_messages (ticket_id, sender_id, sender_role, body, created_at)
+                          VALUES (%s, %s, %s, %s, %s)""",
+                       (ticket_id, user["id"], user["role"], payload.description, now))
         db.commit()
         cursor.execute(TICKET_SELECT + " WHERE t.id = %s", (ticket_id,))
         return {"ticket": _ticket_out(cursor.fetchone())}
@@ -958,52 +1144,88 @@ def create_ticket(payload: TicketIn, user: CurrentDriverOrHost) -> dict:
 
 
 @support_router.get("/inbox")
-def ticket_inbox(user: CurrentResolver,
-                 status: Literal["open", "in_review", "resolved", "rejected"] | None = Query(None)) -> dict:
+def ticket_inbox(admin: CurrentAdmin,
+                 status: Literal["open", "in_review", "resolved", "rejected"] | None = Query(None),
+                 q: str | None = Query(None, max_length=100)) -> dict:
+    """System admin: every ticket from drivers and hosts."""
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        if user["role"] == "host":
-            sql, params = TICKET_SELECT + " WHERE t.host_id = %s", [user["id"]]
-        else:
-            sql, params = TICKET_SELECT + " WHERE 1 = 1", []
+        cursor.execute("SELECT status, COUNT(*) AS n FROM support_tickets GROUP BY status")
+        counts = {s: 0 for s in TICKET_STATUSES}
+        for r in cursor.fetchall():
+            counts[r["status"]] = int(r["n"])
+        sql, params = TICKET_SELECT + " WHERE 1 = 1", []
         if status:
             sql += " AND t.status = %s"
             params.append(status)
+        text = clean_text(q)
+        if text:
+            like = f"%{text}%"
+            sql += (" AND (t.subject LIKE %s OR u.full_name LIKE %s OR p.vehicle_plate LIKE %s"
+                    " OR b.vehicle_plate LIKE %s OR s.code LIKE %s OR CAST(t.id AS CHAR) = %s)")
+            params += [like, like, like, like, like, text.lstrip("#")]
         cursor.execute(sql + " ORDER BY FIELD(t.status, 'open', 'in_review', 'resolved', 'rejected'),"
                              " t.updated_at DESC LIMIT 300", tuple(params))
-        return {"tickets": [_ticket_out(t) for t in cursor.fetchall()]}
+        return {"tickets": [_ticket_out(t) for t in cursor.fetchall()], "counts": counts}
+    finally:
+        cursor.close()
+        db.close()
+
+
+@support_router.get("/{ticket_id}")
+def ticket_detail(ticket_id: int, user: CurrentSupportUser) -> dict:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        ticket = _ticket_out(_ticket_for(cursor, ticket_id, user))
+        return {"ticket": ticket, "messages": _messages(cursor, ticket_id)}
+    finally:
+        cursor.close()
+        db.close()
+
+
+@support_router.post("/{ticket_id}/messages", status_code=201)
+def add_ticket_message(ticket_id: int, payload: TicketMessageIn, user: CurrentSupportUser) -> dict:
+    db = get_db()
+    cursor = db.cursor(dictionary=True)
+    try:
+        row = _ticket_for(cursor, ticket_id, user)
+        if user["role"] != "admin" and row["status"] in CLOSED:
+            raise HTTPException(status_code=409, detail=(
+                f"This ticket is {row['status']}. Open a new ticket if you still need help."))
+        _add_message(cursor, ticket_id, user, payload.body)
+        db.commit()
+        return {"ticket": _ticket_out(_ticket_for(cursor, ticket_id, user)),
+                "messages": _messages(cursor, ticket_id)}
+    except Exception:
+        db.rollback()
+        raise
     finally:
         cursor.close()
         db.close()
 
 
 @support_router.patch("/{ticket_id}")
-def update_ticket(ticket_id: int, payload: TicketUpdate, user: CurrentResolver) -> dict:
-    if payload.status in ("resolved", "rejected") and not payload.response:
-        raise HTTPException(status_code=422, detail="Write a response before resolving or rejecting a ticket.")
+def update_ticket(ticket_id: int, payload: TicketUpdate, admin: CurrentAdmin) -> dict:
+    """System admin: change the status, optionally with a message to the user."""
     db = get_db()
     cursor = db.cursor(dictionary=True)
     try:
-        if user["role"] == "host":
-            cursor.execute("SELECT id FROM support_tickets WHERE id = %s AND host_id = %s",
-                           (ticket_id, user["id"]))
-        else:
-            cursor.execute("SELECT id FROM support_tickets WHERE id = %s", (ticket_id,))
-        if cursor.fetchone() is None:
-            raise HTTPException(status_code=404, detail="Ticket not found.")
-        now = utcnow()
-        cursor.execute("""UPDATE support_tickets SET status = %s,
-                            response = COALESCE(%s, response),
-                            responded_by = CASE WHEN %s IS NULL THEN responded_by ELSE %s END,
-                            responded_at = CASE WHEN %s IS NULL THEN responded_at ELSE %s END,
-                            updated_at = %s
-                          WHERE id = %s""",
-                       (payload.status, payload.response, payload.response, user["id"],
-                        payload.response, now, now, ticket_id))
+        row = _ticket_for(cursor, ticket_id, admin)
+        if payload.status in CLOSED and not payload.response:
+            raise HTTPException(status_code=422, detail="Write a reply before resolving or rejecting a ticket.")
+        if payload.response:
+            _add_message(cursor, ticket_id, admin, payload.response)
+        cursor.execute("UPDATE support_tickets SET status = %s, updated_at = %s WHERE id = %s",
+                       (payload.status, utcnow(), ticket_id))
         db.commit()
-        cursor.execute(TICKET_SELECT + " WHERE t.id = %s", (ticket_id,))
-        return {"ticket": _ticket_out(cursor.fetchone())}
+        _ = row
+        return {"ticket": _ticket_out(_ticket_for(cursor, ticket_id, admin)),
+                "messages": _messages(cursor, ticket_id)}
+    except Exception:
+        db.rollback()
+        raise
     finally:
         cursor.close()
         db.close()

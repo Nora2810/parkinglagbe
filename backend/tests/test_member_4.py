@@ -143,3 +143,29 @@ def test_gateway_choice(monkeypatch):
     assert active_gateway() is None  # asked for SSLCommerz but it has no keys
     monkeypatch.setenv("PAYMENT_GATEWAY", "none")
     assert active_gateway() is None
+
+
+# ---- Module 2 F4: ratings per finished parking, ticket conversation ---------
+
+from backend.app.members.member_4 import ReviewIn as _ReviewIn, TicketMessageIn, _minutes_between, _side  # noqa: E402
+
+
+def test_review_needs_a_parking():
+    with pytest.raises(ValidationError):
+        _ReviewIn(rating=4)
+    assert _ReviewIn(session_id=7, rating=4).session_id == 7
+
+
+def test_ticket_message_cannot_be_blank():
+    with pytest.raises(ValidationError):
+        TicketMessageIn(body="   ")
+    assert TicketMessageIn(body="  thanks  ").body == "thanks"
+
+
+def test_parking_side_and_duration():
+    row = {"driver_id": 3, "host_id": 1}
+    assert _side(row, {"id": 3, "role": "driver"}) == "driver_to_host"
+    assert _side(row, {"id": 1, "role": "host"}) == "host_to_driver"
+    assert _side(row, {"id": 9, "role": "driver"}) is None
+    assert _minutes_between(END, END + timedelta(minutes=125)) == 125
+    assert _minutes_between(END, None) is None

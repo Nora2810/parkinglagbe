@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../driver.css">
-  <link rel="stylesheet" href="member_4.css?v=1">
+  <link rel="stylesheet" href="member_4.css?v=2">
   <link rel="stylesheet" href="../../core/ui.css?v=1">
 </head>
 <body>
@@ -29,58 +29,60 @@
         <div>
           <p class="eyebrow">Module 2 · Ratings</p>
           <h1>Ratings &amp; Reviews</h1>
-          <p class="lead" id="page-lead">After a completed parking session, rate the other side once. You can edit your own review later; replies are not allowed.</p>
+          <p class="lead" id="page-lead">When a parking is finished (the vehicle has left and its exit is recorded at the gate), rate it once. You can edit your review later; replies are not allowed.</p>
         </div>
         <a class="btn btn-lg" href="support.html">Raise a ticket</a>
       </div>
 
       <p class="message" id="message" role="alert"></p>
 
-      <div class="stats">
+      <div class="stats four">
         <div class="stat is-dark"><p>My Rating</p><strong id="stat-avg">–</strong><small id="stat-count"></small></div>
         <div class="stat"><p>Waiting for my review</p><strong id="stat-todo">–</strong></div>
+        <div class="stat"><p>Still parked</p><strong id="stat-running">–</strong><small>rate after the vehicle leaves</small></div>
         <div class="stat"><p>Reviews I gave</p><strong id="stat-given">–</strong></div>
       </div>
 
       <section class="section">
-        <div class="section-head"><h2>Sessions to rate</h2></div>
+        <div class="section-head"><h2>Finished parkings to rate</h2></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Session</th><th>Vehicle</th><th>Slot</th><th>Completed</th><th id="th-other">Rate</th><th></th></tr></thead>
+            <thead><tr><th>Parking</th><th>Vehicle</th><th>Slot</th><th>Entry → Exit</th><th>Duration</th><th id="th-other">Host</th><th></th></tr></thead>
             <tbody id="todo-rows"></tbody>
           </table>
           <p class="empty" id="todo-empty">Loading…</p>
         </div>
       </section>
 
-      <div class="two-col">
-        <section class="section">
-          <div class="section-head"><h2>Reviews I gave</h2></div>
-          <div class="card-list" id="given-list"></div>
-        </section>
-        <section class="section">
-          <div class="section-head"><h2>Reviews about me</h2></div>
-          <div class="card-list" id="received-list"></div>
-        </section>
-      </div>
+      <section class="section">
+        <div class="section-head">
+          <h2>My reviews</h2>
+          <div class="chips" role="tablist" aria-label="Which reviews">
+            <button class="chip is-on" type="button" data-tab="given" role="tab" aria-selected="true">Given by me <span id="count-given"></span></button>
+            <button class="chip" type="button" data-tab="received" role="tab" aria-selected="false">About me <span id="count-received"></span></button>
+          </div>
+        </div>
+        <div class="card-list review-list" id="review-list"></div>
+      </section>
     </main>
   </div>
 
   <dialog class="m4-dialog" id="review-dialog">
     <form method="dialog" id="review-form">
-      <p class="eyebrow" id="review-eyebrow">RATE SESSION</p>
+      <p class="eyebrow" id="review-eyebrow">RATE PARKING</p>
       <h2 id="review-title">Rate</h2>
-      <p class="summary" id="review-summary"></p>
-      <div class="field">YOUR RATING
+      <div class="summary" id="review-summary"></div>
+      <div class="field">YOUR RATING <span class="rating-word" id="rating-word"></span>
         <div class="star-picker" id="star-picker" role="radiogroup" aria-label="Rating">
-          <button type="button" data-star="1" aria-label="1 star">★</button>
-          <button type="button" data-star="2" aria-label="2 stars">★</button>
-          <button type="button" data-star="3" aria-label="3 stars">★</button>
-          <button type="button" data-star="4" aria-label="4 stars">★</button>
-          <button type="button" data-star="5" aria-label="5 stars">★</button>
+          <button type="button" data-star="1" aria-label="1 star" role="radio">★</button>
+          <button type="button" data-star="2" aria-label="2 stars" role="radio">★</button>
+          <button type="button" data-star="3" aria-label="3 stars" role="radio">★</button>
+          <button type="button" data-star="4" aria-label="4 stars" role="radio">★</button>
+          <button type="button" data-star="5" aria-label="5 stars" role="radio">★</button>
         </div>
       </div>
-      <label class="field">WRITTEN REVIEW<textarea id="review-comment" maxlength="1000" placeholder="How was it?"></textarea></label>
+      <label class="field">WRITTEN REVIEW (OPTIONAL)<textarea id="review-comment" maxlength="1000" placeholder="How was it? Entry, slot, behaviour, cleanliness…"></textarea></label>
+      <p class="note" id="review-count">0 / 1000</p>
       <p class="form-error" id="review-error"></p>
       <div class="dialog-actions">
         <button class="btn" type="button" data-close>Cancel</button>
@@ -90,6 +92,6 @@
   </dialog>
   <script src="../../core/api.js"></script>
   <script src="shell.js?v=4"></script>
-  <script src="reviews.js?v=1"></script>
+  <script src="reviews.js?v=3"></script>
 </body>
 </html>
