@@ -2477,7 +2477,7 @@ def local_range(date_from: date | None, date_to: date | None, today: date) -> tu
     start = date_from or (end - timedelta(days=29))
     if start > end:
         raise HTTPException(status_code=422, detail="The From date must be on or before the To date.")
-    if (end - start).days + 1 > MAX_RANGE_DAYS:
+    if (end - start).days + 1 > MAX_RANGE_DAYS: # range can go up to 366 days. (1 year) for revenue and occupancy reports
         raise HTTPException(status_code=422, detail=f"Choose at most {MAX_RANGE_DAYS} days.")
     return start, end
 
@@ -2493,7 +2493,7 @@ def to_local(value: datetime) -> datetime:
     """Naive UTC from MySQL -> Dhaka time."""
     return value.replace(tzinfo=timezone.utc).astimezone(DHAKA_TZ)
 
-
+#peak hour bars
 def hours_touched(start: datetime, end: datetime, cap: int = 24 * MAX_RANGE_DAYS) -> list[int]:
     """Hours of the day (0-23, Dhaka time) a stay from start to end (naive UTC) covers."""
     if end <= start:
@@ -2515,7 +2515,7 @@ def week_start(d: date) -> date:
     """Weeks run Saturday to Friday, as in Bangladesh."""
     return d - timedelta(days=(d.weekday() - 5) % 7)
 
-
+#the revenue chart data for the host analytics dashboard.
 def revenue_series(rows: list[dict], start: date, end: date) -> dict:
     """Paid amounts grouped per day, per week and per month (Dhaka time), zeros included."""
     daily = {start + timedelta(days=i): Decimal("0") for i in range((end - start).days + 1)}
@@ -2647,7 +2647,7 @@ def host_analytics(
         s, e = max(u["start_at"], start_utc), min(u["end_at"], usage_end)
         if e <= s:
             continue
-        for h in hours_touched(s, e):
+        for h in hours_touched(s, e): #calculates parking slots used in a hour
             hours[h] += 1
         stat = per_slot.setdefault(int(u["slot_id"]), {"uses": 0, "hours": 0.0, "revenue": Decimal("0")})
         stat["uses"] += 1
@@ -2658,7 +2658,7 @@ def host_analytics(
             stat["revenue"] += Decimal(str(r["amount"]))
 
     top = sorted(((sid, st) for sid, st in per_slot.items() if sid in slots and st["uses"] > 0),
-                 key=lambda pair: (-pair[1]["uses"], -pair[1]["hours"], slots[pair[0]]["code"]))[:8]
+                 key=lambda pair: (-pair[1]["uses"], -pair[1]["hours"], slots[pair[0]]["code"]))[:8] # calculates top 8 busiest slots
     busiest = max(range(24), key=lambda h: hours[h]) if any(hours) else None
 
     def in_days(first_day: date) -> float:
@@ -2717,7 +2717,7 @@ def host_live(
                            AND b.status IN ('pending', 'confirmed')
                            AND b.start_at <= %s AND b.end_at > %s) AS reserved
             FROM slots s JOIN parking_areas a ON a.id = s.area_id
-            ORDER BY a.name, s.code""", (now, now))
+            ORDER BY a.name, s.code""", (now, now)) #get all slots
         slots = list(cursor.fetchall())
         cursor.execute("""
             SELECT ps.id AS session_id, ps.slot_id, ps.vehicle_plate, ps.entry_at,
@@ -2729,7 +2729,7 @@ def host_live(
             LEFT JOIN booking_owners o ON o.booking_id = b.id
             LEFT JOIN users u ON u.id = o.user_id
             WHERE ps.exit_at IS NULL AND b.end_at < %s
-            ORDER BY b.end_at""", (now,))
+            ORDER BY b.end_at""", (now,)) #finding overstaying vehicles (parked after booking end time)
         overstays = list(cursor.fetchall())
         revenue = _revenue_rows(cursor, start_utc, end_utc)
     finally:
