@@ -224,6 +224,9 @@ def ensure_member_2_schema() -> None:
             cursor.execute("ALTER TABLE slots ADD COLUMN longitude DOUBLE NULL")
         if "location_source" not in existing:
             cursor.execute("ALTER TABLE slots ADD COLUMN location_source VARCHAR(10) NULL")
+        # Every vehicle type a slot takes, e.g. "Bike,Car" ('' = only its slot_type).
+        if "vehicle_types" not in existing:
+            cursor.execute("ALTER TABLE slots ADD COLUMN vehicle_types VARCHAR(60) NOT NULL DEFAULT ''")
         cursor.execute("""SELECT COUNT(*) FROM information_schema.statistics
                           WHERE table_schema = DATABASE() AND table_name = 'slots'
                             AND index_name = 'idx_slots_position'""")
@@ -396,12 +399,42 @@ def within_reach(ranked: list[dict], radius_km: float = NEARBY_KM) -> list[dict]
 # ---------------------------------------------------------------------------
 
 
+TYPE_ORDER = [t.value for t in SlotType]
+
+# A slot can take several vehicle types (e.g. Car and Bike). slots.slot_type is
+# its main type (used for rates, invoices and analytics); slots.vehicle_types
+# lists every type it takes. Older slots have '' there and take only slot_type.
+# For a booking, the slot counts as a slot of the vehicle's own type, so the
+# fee uses that type's rate (a Bike in a Car+Bike slot pays the Bike rate).
+TAKES_TYPE_SQL = "(s.slot_type = %s OR FIND_IN_SET(%s, s.vehicle_types) > 0)"  # type given twice
+
+
+def slot_vehicle_types(slot: dict) -> list[str]:
+    """Every vehicle type this slot takes, in the usual order (Car, Bike, ...)."""
+    taken = {t for t in str(slot.get("vehicle_types") or "").split(",") if t}
+    taken.add(str(getattr(slot["slot_type"], "value", slot["slot_type"])))
+    return [t for t in TYPE_ORDER if t in taken]
+
+
+def slot_takes(slot: dict, vehicle_type) -> bool:
+    """Can a vehicle of this type park in this slot?"""
+    return str(getattr(vehicle_type, "value", vehicle_type)) in slot_vehicle_types(slot)
+
+
+def slot_types_text(slot: dict) -> str:
+    """"Car / Bike" for messages."""
+    return " / ".join(slot_vehicle_types(slot))
+
+
 class SlotIn(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     area: str = Field(min_length=1, max_length=120)
     floor: str = Field(min_length=1, max_length=10)
-    slot_type: SlotType = Field(alias="type")
+    # The host ticks one or more vehicle types ("types"). "type" (one type) still
+    # works for older callers; the main type is "type", else the first ticked.
+    slot_type: SlotType | None = Field(default=None, alias="type")
+    vehicle_types: list[SlotType] = Field(default_factory=list, alias="types", max_length=4)
     status: SlotStatus = SlotStatus.ACTIVE
     road_no: str | None = Field(default=None, max_length=30)
     building_name: str | None = Field(default=None, max_length=120)
@@ -415,7 +448,19 @@ class SlotIn(BaseModel):
     def _point(self) -> "SlotIn":
         if (self.latitude is None) != (self.longitude is None):
             raise ValueError("Send both latitude and longitude for the map position, or neither.")
+        chosen = {t.value for t in self.vehicle_types}
+        if self.slot_type is not None:
+            chosen.add(self.slot_type.value)
+        if not chosen:
+            raise ValueError("Choose at least one vehicle type for this slot.")
+        if self.slot_type is None:
+            self.slot_type = SlotType(next(t for t in TYPE_ORDER if t in chosen))
+        self.vehicle_types = [SlotType(t) for t in TYPE_ORDER if t in chosen]
         return self
+
+    def types_text(self) -> str:
+        """What is stored in slots.vehicle_types, e.g. "Car,Bike"."""
+        return ",".join(t.value for t in self.vehicle_types)
 
     @field_validator("area", "floor", "road_no", "building_name", mode="before")
     @classmethod
@@ -443,6 +488,7 @@ class SlotOut(BaseModel):
     area: str
     floor: str
     slot_type: SlotType = Field(alias="type")
+    vehicle_types: list[SlotType] = Field(default_factory=list, alias="types")  # every type it takes
     type_code: str
     status: SlotStatus
     road_no: str | None
@@ -494,7 +540,7 @@ class SlotListResponse(BaseModel):
 
 
 SLOT_SELECT = """
-    SELECT s.id, s.code, s.area_id, a.name AS area, s.floor, s.slot_type, s.status,
+    SELECT s.id, s.code, s.area_id, a.name AS area, s.floor, s.slot_type, s.vehicle_types, s.status,
            s.road_no, s.building_name, s.hourly_rate, s.latitude, s.longitude,
            s.location_source, s.created_at, s.updated_at
     FROM slots s JOIN parking_areas a ON a.id = s.area_id
@@ -519,7 +565,8 @@ def _to_out(row: dict, upcoming: int = 0) -> SlotOut:
     slot_type = SlotType(row["slot_type"])
     return SlotOut(
         id=row["id"], code=row["code"], area_id=row["area_id"], area=row["area"],
-        floor=row["floor"], type=slot_type, type_code=slot_type.short_code,
+        floor=row["floor"], type=slot_type, types=[SlotType(t) for t in slot_vehicle_types(row)],
+        type_code=slot_type.short_code,
         status=SlotStatus(row["status"]), road_no=row.get("road_no"),
         building_name=row.get("building_name"),
         hourly_rate=float(row["hourly_rate"]) if row.get("hourly_rate") is not None else None,
@@ -647,9 +694,9 @@ def list_slots(
     if floor:
         where.append("LOWER(s.floor) = LOWER(%s)")
         params.append(floor)
-    if slot_type:
-        where.append("s.slot_type = %s")
-        params.append(slot_type.value)
+    if slot_type:  # slots that take this vehicle type
+        where.append(TAKES_TYPE_SQL)
+        params.extend([slot_type.value, slot_type.value])
     if status:
         where.append("s.status = %s")
         params.append(status.value)
@@ -844,11 +891,11 @@ def create_slot(payload: SlotIn, host: CurrentHost):
                 code = next_slot_code(area["name"], [row["code"] for row in cursor.fetchall()])
                 now = utcnow()
                 cursor.execute("""
-                    INSERT INTO slots (code, area_id, floor, slot_type, status, road_no,
+                    INSERT INTO slots (code, area_id, floor, slot_type, vehicle_types, status, road_no,
                                        building_name, hourly_rate, latitude, longitude,
                                        location_source, host_id, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """, (code, area["id"], payload.floor, payload.slot_type.value,
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """, (code, area["id"], payload.floor, payload.slot_type.value, payload.types_text(),
                       payload.status.value, payload.road_no, payload.building_name,
                       payload.hourly_rate, lat, lng, source, host["id"], now, now))
                 slot_id = cursor.lastrowid
@@ -875,11 +922,11 @@ def update_slot(slot_id: int, payload: SlotIn, host: CurrentHost):
         area = _get_or_create_area(cursor, payload.area, _picked(payload))
         lat, lng, source = slot_position(_picked(payload), area)
         cursor.execute("""
-            UPDATE slots SET area_id = %s, floor = %s, slot_type = %s, status = %s,
+            UPDATE slots SET area_id = %s, floor = %s, slot_type = %s, vehicle_types = %s, status = %s,
                              road_no = %s, building_name = %s, hourly_rate = %s,
                              latitude = %s, longitude = %s, location_source = %s, updated_at = %s
             WHERE id = %s
-        """, (area["id"], payload.floor, payload.slot_type.value, payload.status.value,
+        """, (area["id"], payload.floor, payload.slot_type.value, payload.types_text(), payload.status.value,
               payload.road_no, payload.building_name, payload.hourly_rate,
               lat, lng, source, utcnow(), slot_id))
         db.commit()
@@ -1025,7 +1072,7 @@ def _occupied_candidates(cursor, vehicle_type: SlotType, start_at: datetime,
     confirmed booking, or a car parked there), with when they are taken until.
     Shown as red "Full" marks on the driver's map."""
     cursor.execute("""
-        SELECT s.id, s.code, s.area_id, s.floor, s.slot_type, s.road_no, s.building_name,
+        SELECT s.id, s.code, s.area_id, s.floor, s.slot_type, s.vehicle_types, s.road_no, s.building_name,
                a.name AS area_name, a.address,
                COALESCE(s.latitude, a.latitude) AS latitude,
                COALESCE(s.longitude, a.longitude) AS longitude,
@@ -1033,7 +1080,7 @@ def _occupied_candidates(cursor, vehicle_type: SlotType, start_at: datetime,
                  WHERE b.slot_id = s.id AND b.status IN ('pending', 'confirmed')
                    AND b.start_at < %s AND b.end_at > %s) AS booked_until
         FROM slots s JOIN parking_areas a ON a.id = s.area_id
-        WHERE s.slot_type = %s AND s.status = 'active' AND a.is_active = 1
+        WHERE """ + TAKES_TYPE_SQL + """ AND s.status = 'active' AND a.is_active = 1
           AND (EXISTS (
                   SELECT 1 FROM bookings b
                   WHERE b.slot_id = s.id AND b.status IN ('pending', 'confirmed')
@@ -1042,22 +1089,22 @@ def _occupied_candidates(cursor, vehicle_type: SlotType, start_at: datetime,
                   SELECT 1 FROM parking_sessions p
                   WHERE p.slot_id = s.id AND p.entry_at < %s
                     AND (p.exit_at IS NULL OR p.exit_at > %s)))
-    """, (end_at, start_at, vehicle_type.value, end_at, start_at, end_at, start_at))
+    """, (end_at, start_at, vehicle_type.value, vehicle_type.value, end_at, start_at, end_at, start_at))
     return list(cursor.fetchall())
 
 
 def _free_candidates(cursor, vehicle_type: SlotType, start_at: datetime,
                      end_at: datetime) -> list[dict]:
-    """Active slots of this type with no booking or stay overlapping the window."""
+    """Active slots that take this vehicle type with no booking or stay overlapping the window."""
     cursor.execute("""
-        SELECT s.id, s.code, s.area_id, s.floor, s.slot_type, s.road_no, s.building_name,
+        SELECT s.id, s.code, s.area_id, s.floor, s.slot_type, s.vehicle_types, s.road_no, s.building_name,
                a.name AS area_name, a.address,
                -- the slot's stored position (its pin, or its area's point);
                -- the area is only a safety net for a slot saved by older code
                COALESCE(s.latitude, a.latitude) AS latitude,
                COALESCE(s.longitude, a.longitude) AS longitude
         FROM slots s JOIN parking_areas a ON a.id = s.area_id
-        WHERE s.slot_type = %s AND s.status = 'active' AND a.is_active = 1
+        WHERE """ + TAKES_TYPE_SQL + """ AND s.status = 'active' AND a.is_active = 1
           AND NOT EXISTS (
               SELECT 1 FROM bookings b
               WHERE b.slot_id = s.id AND b.status IN ('pending', 'confirmed')
@@ -1068,7 +1115,7 @@ def _free_candidates(cursor, vehicle_type: SlotType, start_at: datetime,
               WHERE p.slot_id = s.id AND p.entry_at < %s
                 AND (p.exit_at IS NULL OR p.exit_at > %s)
           )
-    """, (vehicle_type.value, end_at, start_at, end_at, start_at))
+    """, (vehicle_type.value, vehicle_type.value, end_at, start_at, end_at, start_at))
     return list(cursor.fetchall())
 
 
@@ -1251,7 +1298,7 @@ def assign_and_book(payload: AssignBookRequest, user: CurrentDriver):
         for candidate in ranked:
             # Lock the slot row, then re-check: another driver may have taken it.
             locked = lock_bookable_slot(cursor, candidate["id"])
-            if locked is None or locked["slot_type"] != payload.vehicle_type.value:
+            if locked is None or not slot_takes(locked, payload.vehicle_type):
                 continue
             if find_booking_conflict(cursor, candidate["id"], start_at, end_at):
                 continue
@@ -1441,11 +1488,14 @@ def voucher_places(voucher: dict, host_slots: list[dict]) -> list[dict]:
     for s in host_slots:
         if not voucher_covers(voucher["host_id"], voucher.get("slot_ids"), s["host_id"], s["id"]):
             continue
-        if types and s["slot_type"] not in types:
-            continue
+        takes = slot_vehicle_types(s)
+        if types:  # only the slot's types the voucher allows
+            takes = [t for t in takes if t in types]
+            if not takes:
+                continue
         places.append({"slot_id": s["id"], "code": s["code"], "area_id": s["area_id"], "area": s["area_name"],
                        "road_no": s.get("road_no"), "building_name": s.get("building_name"),
-                       "floor": s["floor"], "type": s["slot_type"],
+                       "floor": s["floor"], "type": " / ".join(takes), "types": takes,
                        "address": address_label(s["area_name"], s.get("road_no"), s.get("building_name"))})
     return sorted(places, key=lambda pl: (pl["area"].lower(), pl["code"]))
 
@@ -1470,7 +1520,7 @@ def _picked_slots(cursor, voucher_ids) -> dict[int, list[int]]:
 
 
 _HOST_SLOTS = """
-    SELECT s.id, s.host_id, s.code, s.slot_type, s.floor, s.road_no, s.building_name, s.status,
+    SELECT s.id, s.host_id, s.code, s.slot_type, s.vehicle_types, s.floor, s.road_no, s.building_name, s.status,
            a.id AS area_id, a.name AS area_name
     FROM slots s JOIN parking_areas a ON a.id = s.area_id
 """
@@ -1868,15 +1918,17 @@ def check_voucher(payload: VoucherCheck, user: CurrentDriver) -> dict:
     cursor = db.cursor(dictionary=True)
     try:
         vehicle = _m1()._own_vehicle(cursor, payload.vehicle_id, user["id"])
-        cursor.execute("SELECT id, slot_type FROM slots WHERE id = %s AND status = 'active'", (payload.slot_id,))
+        cursor.execute("SELECT id, slot_type, vehicle_types FROM slots WHERE id = %s AND status = 'active'",
+                       (payload.slot_id,))
         slot = cursor.fetchone()
         if slot is None:
             raise HTTPException(status_code=404, detail="Active parking slot not found.")
-        if slot["slot_type"] != vehicle["vehicle_type"]:
+        if not slot_takes(slot, vehicle["vehicle_type"]):
             raise HTTPException(status_code=422, detail=(
-                f"This is a {slot['slot_type']} slot, but {vehicle['plate']} is a {vehicle['vehicle_type']}."))
-        rate = _m1().require_rate(cursor, vehicle["vehicle_type"], slot["slot_type"])
-        fee = _m1().fee_breakdown(vehicle["vehicle_type"], slot["slot_type"], rate, start_at, end_at)
+                f"This is a {slot_types_text(slot)} slot, but {vehicle['plate']} is a {vehicle['vehicle_type']}."))
+        # The slot is used as a slot of the vehicle's own type (see TAKES_TYPE_SQL).
+        rate = _m1().require_rate(cursor, vehicle["vehicle_type"], vehicle["vehicle_type"])
+        fee = _m1().fee_breakdown(vehicle["vehicle_type"], vehicle["vehicle_type"], rate, start_at, end_at)
         applied = apply_voucher(cursor, payload.code, vehicle_type=vehicle["vehicle_type"],
                                 slot_id=slot["id"], amount=Decimal(str(fee["amount"])))
         return {"code": applied["code"],
@@ -2038,7 +2090,7 @@ def available_vouchers(user: CurrentDriver,
                 continue
             places = voucher_places(v, slots)
             if vehicle_type is not None:
-                places = [pl for pl in places if pl["type"] == vehicle_type.value]
+                places = [pl for pl in places if vehicle_type.value in pl["types"]]
             all_areas.update(pl["area"] for pl in places)
             if wanted_area:
                 places = [pl for pl in places if normalize_place(pl["area"]) == wanted_area]

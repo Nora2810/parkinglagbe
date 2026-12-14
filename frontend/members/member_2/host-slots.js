@@ -9,6 +9,8 @@
 
   const TYPES = ["Car", "Bike", "Electric", "Handicap"];
   const TYPE_ICON = { Car: "🚗", Bike: "🏍", Electric: "⚡", Handicap: "♿" };
+  // Every vehicle type a slot takes (older slots and servers only have "type").
+  const slotTypes = (s) => (s.types && s.types.length ? s.types : s.type ? [s.type] : []);
 
   const view = document.getElementById("view");
   const toastEl = document.getElementById("toast");
@@ -155,7 +157,7 @@
       <td class="code">${esc(s.code)}</td>
       <td>${esc(s.area)}</td>
       <td>${esc(s.floor)}</td>
-      <td>${typeTag(s.type)}</td>
+      <td><div class="type-tags">${slotTypes(s).map(typeTag).join("")}</div></td>
       <td class="rate">${s.hourly_rate == null ? `<span class="missing">Not set</span>` : esc(rateText(s.hourly_rate))}</td>
       <td>${statusTag(s.status)}</td>
       <td class="actions">
@@ -191,7 +193,9 @@
     }
     const draft = {
       area: slot.area || "", floor: slot.floor || "", road_no: slot.road_no || "",
-      building_name: slot.building_name || "", type: slot.type, status: slot.status,
+      building_name: slot.building_name || "", status: slot.status,
+      // A slot can take several vehicle types (e.g. Car and Bike); the host ticks each one.
+      types: slotTypes(slot),
       hourly_rate: slot.hourly_rate == null ? "" : String(slot.hourly_rate),
       // Exact spot picked on the map (null = the slot uses its area's position).
       latitude: slot.location_source === "pin" ? slot.latitude ?? null : null,
@@ -244,9 +248,10 @@
           </div>
           <div class="field">
             <span class="lbl">SLOT TYPE</span>
-            <div class="seg" id="types">
-              ${TYPES.map((t) => `<button type="button" data-type="${t}" ${dis} class="${draft.type === t ? "is-on" : ""}">${t}</button>`).join("")}
+            <div class="seg" id="types" role="group" aria-label="Vehicle types this slot takes">
+              ${TYPES.map((t) => `<button type="button" data-type="${t}" ${dis} aria-pressed="${draft.types.includes(t)}" class="${draft.types.includes(t) ? "is-on" : ""}">${t}</button>`).join("")}
             </div>
+            ${readonly ? "" : `<p class="hint">Tick every vehicle type that can park here (one, some or all).</p>`}
             <p class="err" data-err="type"></p>
           </div>
           <div class="field">
@@ -275,7 +280,7 @@
                 <span class="code" id="pv-code">${esc(slot.code || "?")}</span>
                 <span class="preview-sub" id="pv-sub"></span>
               </div>
-              <span class="type-badge" id="pv-icon"></span>
+              <span class="type-icons" id="pv-icon"></span>
             </div>
             <div class="preview-tags" id="pv-tags"></div>
             <dl class="preview-details" id="pv-details"></dl>
@@ -362,8 +367,10 @@
       $("#pv-code").textContent = code;
       $("#pv-code").title = slot.code ? "" : "Expected Slot ID, confirmed when you save";
       $("#pv-sub").textContent = [area || "Area", floor ? `Floor ${floor}` : "Floor"].join(" · ");
-      $("#pv-icon").textContent = TYPE_ICON[draft.type] || "P";
-      $("#pv-tags").innerHTML = `${typeTag(draft.type)}${statusTag(draft.status)}${
+      // One badge per vehicle type the slot takes, side by side.
+      $("#pv-icon").innerHTML = (draft.types.length ? draft.types : [""]).map((t) =>
+        `<span class="type-badge" title="${esc(t)}">${TYPE_ICON[t] || "P"}</span>`).join("");
+      $("#pv-tags").innerHTML = `${draft.types.map(typeTag).join("")}${statusTag(draft.status)}${
         floor ? `<span class="tag">Floor ${esc(floor)}</span>` : ""}`;
       $("#pv-details").innerHTML = `
         <div><dt>Slot ID</dt><dd>${slot.code ? esc(slot.code) : code === "?" ? `<span class="missing">Generated from the area</span>` : `${esc(code)} <span class="missing">(on save)</span>`}</dd></div>
@@ -372,7 +379,7 @@
         <div><dt>Floor</dt><dd>${floor ? esc(floor) : value("")}</dd></div>
         <div><dt>Road no.</dt><dd>${value(draft.road_no)}</dd></div>
         <div><dt>House / building</dt><dd>${value(draft.building_name)}</dd></div>
-        <div><dt>Type</dt><dd>${esc(draft.type)}</dd></div>
+        <div><dt>Vehicle types</dt><dd>${draft.types.length ? esc(draft.types.join(", ")) : `<span class="missing">Choose at least one</span>`}</dd></div>
         <div><dt>Rate</dt><dd>${draft.hourly_rate !== "" && Number(draft.hourly_rate) > 0 ? esc(rateText(draft.hourly_rate)) : `<span class="missing">Not given yet</span>`}</dd></div>
         <div><dt>Status</dt><dd>${draft.status === "maintenance" ? "Maintenance" : "Active"}</dd></div>`;
       const warn = draft.status === "maintenance" && slot.upcoming_bookings > 0;
@@ -615,8 +622,12 @@
     $("#types").onclick = (e) => {
       const b = e.target.closest("[data-type]");
       if (!b || readonly) return;
-      draft.type = b.dataset.type;
-      $("#types").querySelectorAll("button").forEach((x) => x.classList.toggle("is-on", x === b));
+      const t = b.dataset.type;
+      draft.types = draft.types.includes(t) ? draft.types.filter((x) => x !== t) : TYPES.filter((x) => x === t || draft.types.includes(x));
+      b.classList.toggle("is-on", draft.types.includes(t));
+      b.setAttribute("aria-pressed", String(draft.types.includes(t)));
+      const msg = view.querySelector('[data-err="type"]');
+      if (msg) msg.textContent = "";
       refreshPreview();
     };
     $("#statuses").onclick = (e) => {
@@ -639,6 +650,7 @@
       view.querySelectorAll(".input").forEach((n) => n.classList.remove("is-invalid"));
       const local = {};
       if (!draft.area.trim()) local.area = "Area is required.";
+      if (!draft.types.length) local.type = "Choose at least one vehicle type.";
       if (!draft.floor.trim()) local.floor = "Floor is required.";
       else if (!/^[A-Za-z0-9-]{1,10}$/.test(draft.floor.trim())) local.floor = "Use letters, digits or '-' (e.g. G, 2, B2).";
       const rate = String(draft.hourly_rate).trim();
@@ -653,7 +665,9 @@
       try {
         const saved = await api(id ? `/${id}` : "", {
           method: id ? "PUT" : "POST",
-          body: JSON.stringify({ ...draft, type: draft.type, hourly_rate: String(draft.hourly_rate).trim() }),
+          // Main type: the slot's current one if still ticked, else the first ticked.
+          body: JSON.stringify({ ...draft, type: draft.types.includes(slot.type) ? slot.type : draft.types[0],
+                                 hourly_rate: String(draft.hourly_rate).trim() }),
         });
         toast(id ? `Slot ${saved.code} updated.` : `Slot ${saved.code} created.`);
         location.hash = "#/";

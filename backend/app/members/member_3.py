@@ -30,6 +30,12 @@ class SlotType(str, Enum):
         return {self.CAR: "CAR", self.BIKE: "BIKE", self.ELECTRIC: "EV", self.HANDICAP: "HC"}[self]
 
 
+# Added by Member 2 (Humaira): a slot can take several vehicle types (slots.vehicle_types,
+# e.g. "Bike,Car"; slots.slot_type is its main type). Matches a slot (alias s) that
+# takes the vehicle type passed twice as parameters. Same as member_2.TAKES_TYPE_SQL.
+MULTI_TYPE_SQL = "(s.slot_type = %s OR FIND_IN_SET(%s, s.vehicle_types) > 0)"
+
+
 class SlotStatus(str, Enum):
     ACTIVE = "active"
     MAINTENANCE = "maintenance"
@@ -233,8 +239,10 @@ def build_dashboard(db, filters: AvailabilityFilters | None = None,
         where.append("LOWER(s.floor) = LOWER(%s)")
         params.append(filters.floor)
     if filters.slot_type:
-        where.append("s.slot_type = %s")
-        params.append(filters.slot_type.value)
+        # Changed by Member 2 (Humaira): a slot can take several vehicle types,
+        # so this finds every slot that takes the chosen type.
+        where.append(MULTI_TYPE_SQL)
+        params.extend([filters.slot_type.value, filters.slot_type.value])
     if filters.area_id:
         where.append("s.area_id = %s")
         params.append(filters.area_id)
@@ -344,8 +352,9 @@ def validate_booking_window(start_at: datetime, end_at: datetime) -> None:
 
 def lock_bookable_slot(cursor, slot_id: int) -> dict | None:
     """Lock the slot row while validating and saving its booking."""
+    # vehicle_types added by Member 2 (Humaira): every vehicle type the slot takes.
     cursor.execute("""
-        SELECT s.id, s.code, s.area_id, s.slot_type
+        SELECT s.id, s.code, s.area_id, s.slot_type, s.vehicle_types
         FROM slots s JOIN parking_areas a ON a.id = s.area_id
         WHERE s.id = %s AND s.status = 'active' AND a.is_active = 1
         FOR UPDATE
@@ -371,12 +380,15 @@ def find_booking_conflict(cursor, slot_id: int, start_at: datetime, end_at: date
 
 
 def find_alternative_slots(cursor, slot: dict, start_at: datetime,
-                           end_at: datetime) -> list[dict]:
-    """Find same-type free slots for the requested window; prefer its area."""
+                           end_at: datetime, vehicle_type: str | None = None) -> list[dict]:
+    """Find same-type free slots for the requested window; prefer its area.
+    Changed by Member 2 (Humaira): with vehicle_type, any free slot that takes
+    that vehicle type (a slot can take several types)."""
+    wanted = vehicle_type or slot["slot_type"]
     cursor.execute("""
         SELECT s.id, s.code, s.floor, a.name AS area_name
         FROM slots s JOIN parking_areas a ON a.id = s.area_id
-        WHERE s.slot_type = %s AND s.id <> %s
+        WHERE """ + MULTI_TYPE_SQL + """ AND s.id <> %s
           AND s.status = 'active' AND a.is_active = 1
           AND NOT EXISTS (
               SELECT 1 FROM bookings b
@@ -390,13 +402,13 @@ def find_alternative_slots(cursor, slot: dict, start_at: datetime,
                 AND (p.exit_at IS NULL OR p.exit_at > %s)
           )
         ORDER BY (s.area_id = %s) DESC, a.name, s.floor, s.code
-    """, (slot["slot_type"], slot["id"], end_at, start_at,
+    """, (wanted, wanted, slot["id"], end_at, start_at,
           end_at, start_at, slot["area_id"]))
     return list(cursor.fetchall())
 
 
 def booking_conflict_error(cursor, slot: dict, start_at: datetime,
-                           end_at: datetime) -> HTTPException:
+                           end_at: datetime, vehicle_type: str | None = None) -> HTTPException:
     cursor.execute("""
         SELECT start_at, end_at FROM bookings
         WHERE slot_id = %s
@@ -417,7 +429,7 @@ def booking_conflict_error(cursor, slot: dict, start_at: datetime,
     return HTTPException(status_code=409, detail={
         "message": "This slot is already booked for part or all of that time window.",
         "conflict": conflict,
-        "alternatives": find_alternative_slots(cursor, slot, start_at, end_at),
+        "alternatives": find_alternative_slots(cursor, slot, start_at, end_at, vehicle_type),
     })
 
 
@@ -542,14 +554,16 @@ def create_booking(request: BookingRequest, user: CurrentDriver) -> BookingRespo
         if vehicle is None:
             raise HTTPException(status_code=422,
                                 detail="Choose a vehicle registered to your account before booking.")
-        if vehicle["vehicle_type"] != slot["slot_type"]:
+        # Changed by Member 2 (Humaira): a slot can take several vehicle types.
+        from backend.app.members.member_2 import slot_takes, slot_types_text
+        if not slot_takes(slot, vehicle["vehicle_type"]):
             raise HTTPException(
                 status_code=422,
-                detail=(f"This is a {slot['slot_type']} slot, but the selected vehicle is "
+                detail=(f"This is a {slot_types_text(slot)} slot, but the selected vehicle is "
                         f"{vehicle['vehicle_type']}. Choose a matching vehicle or slot."),
             )
         if find_booking_conflict(cursor, slot["id"], start_at, end_at):
-            raise booking_conflict_error(cursor, slot, start_at, end_at)
+            raise booking_conflict_error(cursor, slot, start_at, end_at, vehicle["vehicle_type"])
 
         now = utcnow()
         cursor.execute("""
@@ -602,12 +616,19 @@ def update_booking(booking_id: int, request: BookingTimeUpdate, user: CurrentDri
         slot = lock_bookable_slot(cursor, request.slot_id or booking["slot_id"])
         if slot is None:
             raise HTTPException(status_code=409, detail="This slot is inactive or in maintenance.")
+        # Changed by Member 2 (Humaira): a slot can take several vehicle types, so the
+        # new slot must take the booked vehicle's type (else the old slot's main type).
+        from backend.app.members.member_2 import slot_takes
         cursor.execute("SELECT slot_type FROM slots WHERE id=%s", (booking["slot_id"],))
         original_slot_type = cursor.fetchone()["slot_type"]
-        if slot["slot_type"] != original_slot_type:
+        cursor.execute("""SELECT vehicle_type FROM vehicles WHERE user_id = %s AND plate_key = %s""",
+                       (user["id"], "".join(ch for ch in booking["vehicle_plate"].upper() if ch.isalnum())))
+        booked = cursor.fetchone()
+        vehicle_type = booked["vehicle_type"] if booked else original_slot_type
+        if not slot_takes(slot, vehicle_type):
             raise HTTPException(status_code=422, detail="Choose a slot that matches this vehicle type.")
         if find_booking_conflict(cursor, slot["id"], start_at, end_at, booking_id):
-            raise booking_conflict_error(cursor, slot, start_at, end_at)
+            raise booking_conflict_error(cursor, slot, start_at, end_at, vehicle_type)
 
         cursor.execute("""
             UPDATE bookings SET slot_id = %s, start_at = %s, end_at = %s, updated_at = %s

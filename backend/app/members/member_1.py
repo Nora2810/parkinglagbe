@@ -112,7 +112,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.database import assign_booking_owner, get_db, utcnow
 from backend.app.members.common_auth import CurrentDriver
-from backend.app.members.member_2 import CurrentHost, _free_candidates, floor_level
+from backend.app.members.member_2 import (CurrentHost, _free_candidates, floor_level,
+                                          slot_takes, slot_types_text)  # Member 2: multi-type slots
 from backend.app.members.member_3 import (
     SlotType,
     booking_conflict_error,
@@ -542,10 +543,16 @@ def _legacy_fee(cursor, row: dict, user_id: int) -> dict | None:
     vehicle = cursor.fetchone()
     if vehicle is None:
         return None
-    rate = lookup_rate(cursor, vehicle["vehicle_type"], row["slot_type"])
+    slot_type = row["slot_type"]
+    rate = lookup_rate(cursor, vehicle["vehicle_type"], slot_type)
+    if rate is None and vehicle["vehicle_type"] != slot_type:
+        # Changed by Member 2 (Humaira): a slot can take several vehicle types, so a
+        # Bike in a Car+Bike slot is charged as a Bike slot (the Bike rate).
+        slot_type = vehicle["vehicle_type"]
+        rate = lookup_rate(cursor, vehicle["vehicle_type"], slot_type)
     if rate is None:
         return None
-    fee = fee_breakdown(vehicle["vehicle_type"], row["slot_type"], rate,
+    fee = fee_breakdown(vehicle["vehicle_type"], slot_type, rate,
                         row["start_at"], row["end_at"])
     # Member 2 (Humaira)'s part: take off the discount voucher put on this booking, if any.
     from backend.app.members.member_2 import booking_voucher_fee
@@ -645,17 +652,19 @@ def create_prebooking(payload: PrebookRequest, user: CurrentDriver) -> Prebookin
         slot = lock_bookable_slot(cursor, payload.slot_id)
         if slot is None:
             raise HTTPException(status_code=404, detail="Active parking slot not found.")
-        if slot["slot_type"] != vehicle["vehicle_type"]:
+        # Changed by Member 2 (Humaira): a slot can take several vehicle types
+        # (e.g. Car and Bike); it is booked and charged as a slot of the vehicle's type.
+        if not slot_takes(slot, vehicle["vehicle_type"]):
             raise HTTPException(status_code=422, detail=(
-                f"This is a {slot['slot_type']} slot, but {vehicle['plate']} is registered "
+                f"This is a {slot_types_text(slot)} slot, but {vehicle['plate']} is registered "
                 f"as a {vehicle['vehicle_type']}."))
-        rate = require_rate(cursor, vehicle["vehicle_type"], slot["slot_type"])
+        rate = require_rate(cursor, vehicle["vehicle_type"], vehicle["vehicle_type"])
 
         _reject_vehicle_overlap(cursor, user["id"], vehicle, start_at, end_at)
         if find_booking_conflict(cursor, slot["id"], start_at, end_at):
-            raise booking_conflict_error(cursor, slot, start_at, end_at)
+            raise booking_conflict_error(cursor, slot, start_at, end_at, vehicle["vehicle_type"])
 
-        fee = fee_breakdown(vehicle["vehicle_type"], slot["slot_type"], rate, start_at, end_at)
+        fee = fee_breakdown(vehicle["vehicle_type"], vehicle["vehicle_type"], rate, start_at, end_at)
 
 
         # ---- Member 2's part: discount voucher ----
