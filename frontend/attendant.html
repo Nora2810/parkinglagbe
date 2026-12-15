@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="members/member_2/host-slots.css?v=3">
   <link rel="stylesheet" href="members/member_2/host-dashboard.css?v=2">
   <link rel="stylesheet" href="core/gate-log.css?v=1">
-  <link rel="stylesheet" href="attendant.css?v=6">
+  <link rel="stylesheet" href="attendant.css?v=7">
   <link rel="stylesheet" href="core/ui.css?v=1">
 </head>
 <body>
@@ -65,6 +65,7 @@
 
       <!-- Entry & Exit -->
       <section class="view" data-view="entry-exit" hidden>
+        <!-- Select an app booking or start a walk-in and set its expected stay. -->
         <form class="panel entry-panel" id="entry-form" novalidate>
           <h2>Record a vehicle entry</h2>
           <div class="field entry-mode-field">
@@ -86,6 +87,7 @@
             <div class="field">
               <label class="lbl" for="entry-plate">VEHICLE PLATE</label>
               <input class="input plate-input" id="entry-plate" maxlength="40" autocomplete="off" placeholder="e.g. DHAKA METRO GA 11-1234" required>
+              <!-- Plate photos are sent to the backend for server-side recognition. -->
               <div class="plate-tools">
                 <input id="entry-plate-image" type="file" accept="image/*" capture="environment" hidden>
                 <button class="btn btn-sm" id="entry-recognize" type="button">Scan plate photo</button>
@@ -118,6 +120,7 @@
           <p class="muted small">App bookings are matched against the database. For walk-ins, collect the estimated cash fee at entry; extra time is settled at exit.</p>
         </form>
 
+        <!-- Select the parked session leaving this gate, with optional plate matching. -->
         <form class="panel entry-panel" id="exit-form" novalidate>
           <h2>Record a vehicle exit</h2>
           <div class="exit-row">
@@ -182,7 +185,7 @@
 
   <script src="core/api.js"></script>
   <script src="core/gate-log.js?v=1"></script>
-  <script src="attendant.js?v=5"></script>
+  <script src="attendant.js?v=6"></script>
   <script src="members/member_4/attendant-cash.js?v=2"></script>
 </body>
 </html>

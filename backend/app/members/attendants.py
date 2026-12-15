@@ -553,24 +553,31 @@ def walk_in_quote(att: CurrentAttendant, slot_id: int = Query(gt=0),
 @attendant_router.post("/recognize-plate")
 async def recognize_plate(att: CurrentAttendant, image: UploadFile = File(...)) -> dict:
     """Recognize a gate photo without exposing the Plate Recognizer token to browsers."""
+    # Only attendants assigned to a working gate may request a plate scan.
     if not att.get("gate_id") or not att.get("gate_active"):
         raise HTTPException(status_code=403, detail="You need an active assigned gate to recognize a plate.")
+
+    # The provider token stays on the server; it is never sent to browser code.
     token = os.getenv("PLATE_RECOGNIZER_TOKEN", "").strip()
     if not token:
         raise HTTPException(status_code=503, detail="Plate recognition is not configured. Add PLATE_RECOGNIZER_TOKEN to backend/.env.")
+
+    # Validate the upload before sending it to the hosted recognition service.
     if not image.content_type or not image.content_type.startswith("image/"):
         raise HTTPException(status_code=415, detail="Upload a JPG, PNG, or other supported image.")
-    content = await image.read(MAX_PLATE_IMAGE_BYTES + 1)
-    if not content:
+    image_bytes = await image.read(MAX_PLATE_IMAGE_BYTES + 1)
+    if not image_bytes:
         raise HTTPException(status_code=400, detail="The selected image is empty.")
-    if len(content) > MAX_PLATE_IMAGE_BYTES:
+    if len(image_bytes) > MAX_PLATE_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="The image must be 3 MB or smaller.")
+
+    # Send the image and token to Plate Recognizer from the backend.
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.post(
                 PLATE_RECOGNIZER_URL,
                 headers={"Authorization": f"Token {token}"},
-                files={"upload": (image.filename or "plate-image", content, image.content_type)},
+                files={"upload": (image.filename or "plate-image", image_bytes, image.content_type)},
             )
         response.raise_for_status()
     except httpx.TimeoutException as exc:
@@ -587,23 +594,39 @@ async def recognize_plate(att: CurrentAttendant, image: UploadFile = File(...)) 
     if not detections or not detections[0].get("plate"):
         raise HTTPException(status_code=422, detail=(
             "No plate was recognized. Snapshot may not read Bengali-script plates; enter the English plate manually or try a clearer photo."))
+    # Use the strongest detection and normalize it like a manually entered plate.
     best = max(detections, key=lambda item: item.get("score", 0))
     try:
         plate = clean_plate(best["plate"])
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="The recognized text is not a valid plate. Enter it manually.") from exc
     region = best.get("region") or {}
-    return {"plate": plate, "confidence": best.get("score"),
-            "region": region.get("code") if isinstance(region, dict) else None}
+    region_code = None
+    if isinstance(region, dict):
+        region_code = region.get("code")
+
+    return {
+        "plate": plate,
+        "confidence": best.get("score"),
+        "region": region_code,
+    }
 
 
 def _parked_out(row: dict) -> dict:
+    """Format one active session and calculate its current overstay duration."""
     expected_end = row.get("booking_end") or row.get("expected_exit_at")
-    return {"id": row["id"], "slot_id": row["slot_id"], "slot_code": row["slot_code"],
-            "vehicle_plate": row["vehicle_plate"], "booking_id": row["booking_id"],
-            "entry_at": as_utc(row["entry_at"]), "entry_by": row.get("entry_by_name"),
-            "booking_end": as_utc(expected_end),
-            "overstay_minutes": overstay_minutes(utcnow(), expected_end)}
+    current_time = utcnow()
+    return {
+        "id": row["id"],
+        "slot_id": row["slot_id"],
+        "slot_code": row["slot_code"],
+        "vehicle_plate": row["vehicle_plate"],
+        "booking_id": row["booking_id"],
+        "entry_at": as_utc(row["entry_at"]),
+        "entry_by": row.get("entry_by_name"),
+        "booking_end": as_utc(expected_end),
+        "overstay_minutes": overstay_minutes(current_time, expected_end),
+    }
 
 
 @attendant_router.get("/overview")
@@ -710,11 +733,25 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
                              AND b.start_at <= %s AND b.end_at > %s
                            ORDER BY b.start_at""", (slot["id"], now + ENTRY_GRACE, now))
         bookings = cursor.fetchall()
-        booking = next((b for b in bookings if b["k"] == key), None)
+
+        # Match the entered plate to an active booking for this slot and time.
+        booking = None
+        for candidate in bookings:
+            if candidate["k"] == key:
+                booking = candidate
+                break
+
         if payload.entry_type == "booking":
             if payload.booking_id is None:
                 raise HTTPException(status_code=422, detail="Choose the app booking for this arrival.")
-            booking = next((b for b in bookings if b["id"] == payload.booking_id), None)
+
+            # The attendant's selected booking must belong to the active list.
+            booking = None
+            for candidate in bookings:
+                if candidate["id"] == payload.booking_id:
+                    booking = candidate
+                    break
+
             if booking is None:
                 raise HTTPException(status_code=409, detail="That booking is not active for this slot and arrival time.")
             if booking["k"] != key:
@@ -749,11 +786,15 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
                     f"Slot {slot['code']} is reserved during the expected walk-in stay. Choose another slot."))
         elif payload.entry_payment_received:
             raise HTTPException(status_code=422, detail="App bookings are already paid; entry cash is for walk-ins only.")
+        booking_id = None
+        if booking is not None:
+            booking_id = booking["id"]
+
         cursor.execute("""INSERT INTO parking_sessions (booking_id, slot_id, vehicle_plate, entry_at,
                                                         expected_exit_at, status, entry_by, entry_gate_id, gate)
                           VALUES (%s, %s, %s, %s, %s, 'active', %s, %s, %s)""",
-                       (booking["id"] if booking else None, slot["id"], payload.vehicle_plate,
-                        now, expected_exit_at, att["id"], att["gate_id"], gate_label(att["gate_name"], None)))
+                       (booking_id, slot["id"], payload.vehicle_plate, now, expected_exit_at,
+                        att["id"], att["gate_id"], gate_label(att["gate_name"], None)))
         session_id = cursor.lastrowid
         upfront_fee = None
         if booking is None:
@@ -767,15 +808,27 @@ def record_entry(payload: EntryIn, att: CurrentAttendant) -> dict:
                            kind="walkin", ref_id=session_id, amount=upfront_fee,
                            method="Cash", gateway="cash", status="paid", recorded_by=att["id"])
         db.commit()
-        return {"session": {"id": session_id, "slot_id": slot["id"], "slot_code": slot["code"],
-                            "vehicle_plate": payload.vehicle_plate,
-                            "booking_id": booking["id"] if booking else None,
-                            "walk_in": booking is None, "entry_at": as_utc(now),
-                            "gate": att["gate_name"],
-                            "upfront_fee": float(upfront_fee) if upfront_fee is not None else None,
-                            "currency": "BDT",
-                            "booking_end": as_utc(booking["end_at"]) if booking else as_utc(expected_exit_at),
-                            "expected_exit_at": as_utc(expected_exit_at)}}
+        booking_end = None
+        if booking is not None:
+            booking_end = as_utc(booking["end_at"])
+        else:
+            booking_end = as_utc(expected_exit_at)
+
+        session_data = {
+            "id": session_id,
+            "slot_id": slot["id"],
+            "slot_code": slot["code"],
+            "vehicle_plate": payload.vehicle_plate,
+            "booking_id": booking_id,
+            "walk_in": booking is None,
+            "entry_at": as_utc(now),
+            "gate": att["gate_name"],
+            "upfront_fee": float(upfront_fee) if upfront_fee is not None else None,
+            "currency": "BDT",
+            "booking_end": booking_end,
+            "expected_exit_at": as_utc(expected_exit_at),
+        }
+        return {"session": session_data}
     except Exception:
         db.rollback()
         raise
@@ -813,11 +866,21 @@ def record_exit(session_id: int, att: CurrentAttendant) -> dict:
                           WHERE id = %s AND exit_at IS NULL""",
                        (now, att["id"], att["gate_id"], label, session_id))
         db.commit()
-        return {"session": {"id": row["id"], "vehicle_plate": row["vehicle_plate"],
-                            "slot_code": row["slot_code"], "entry_at": as_utc(row["entry_at"]),
-                            "exit_at": as_utc(now), "gate": att["gate_name"],
-                            "stay_minutes": stay_minutes(row["entry_at"], now),
-                            "overstay_minutes": overstay_minutes(now, row["booking_end"] or row["expected_exit_at"])}}
+
+        # Calculate the displayed stay and overstay only. Fine creation remains
+        # in Member 4's existing exit/fine workflow.
+        expected_end = row["booking_end"] or row["expected_exit_at"]
+        session_data = {
+            "id": row["id"],
+            "vehicle_plate": row["vehicle_plate"],
+            "slot_code": row["slot_code"],
+            "entry_at": as_utc(row["entry_at"]),
+            "exit_at": as_utc(now),
+            "gate": att["gate_name"],
+            "stay_minutes": stay_minutes(row["entry_at"], now),
+            "overstay_minutes": overstay_minutes(now, expected_end),
+        }
+        return {"session": session_data}
     except Exception:
         db.rollback()
         raise

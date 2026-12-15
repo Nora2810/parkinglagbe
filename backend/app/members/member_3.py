@@ -121,23 +121,36 @@ class BookingPresetIn(BaseModel):
 
 def _validate_preset(cursor, payload: BookingPresetIn, user_id: int,
                      preset_id: int | None = None) -> tuple[str, int, int]:
+    """Check the driver's preset details and return normalized values."""
     name = " ".join(payload.name.split())
     if len(name) < 2:
         raise HTTPException(status_code=422, detail="Preset name must contain at least 2 characters.")
     if payload.start_time == payload.end_time:
         raise HTTPException(status_code=422, detail="Start and end times must be different.")
+
+    # A preset can only use a vehicle approved for this driver.
     cursor.execute("SELECT id FROM vehicles WHERE id = %s AND user_id = %s AND approval_status = 'approved'",
                    (payload.vehicle_id, user_id))
     if cursor.fetchone() is None:
         raise HTTPException(status_code=422, detail="Choose one of your approved vehicles.")
+
+    # Store an area, not a particular slot. Booking checks availability later.
     cursor.execute("SELECT id FROM parking_areas WHERE id = %s AND is_active = 1", (payload.area_id,))
     if cursor.fetchone() is None:
         raise HTTPException(status_code=422, detail="Choose an active parking area.")
+
+    # Preset names are unique per driver, ignoring letter case.
     cursor.execute("SELECT id FROM booking_presets WHERE user_id = %s AND LOWER(name) = LOWER(%s)",
                    (user_id, name))
-    existing = cursor.fetchone()
-    if existing and int(existing[0] if not isinstance(existing, dict) else existing["id"]) != preset_id:
-        raise HTTPException(status_code=409, detail="A preset with this name already exists.")
+    existing_preset = cursor.fetchone()
+    if existing_preset:
+        if isinstance(existing_preset, dict):
+            existing_preset_id = int(existing_preset["id"])
+        else:
+            existing_preset_id = int(existing_preset[0])
+
+        if existing_preset_id != preset_id:
+            raise HTTPException(status_code=409, detail="A preset with this name already exists.")
     return name, payload.vehicle_id, payload.area_id
 
 
@@ -217,113 +230,179 @@ def _floor_sort_key(floor: str) -> tuple[int, int | str]:
     return (2, value)
 
 
-def _cursor_rows(cursor, sql: str, params: tuple = ()) -> list[dict]:
-    cursor.execute(sql, params)
-    return list(cursor.fetchall())
-
-
 def build_dashboard(db, filters: AvailabilityFilters | None = None,
                     now: datetime | None = None) -> DashboardResponse:
-    """Return filtered area counts and per-slot availability states."""
-    filters = filters or AvailabilityFilters()
-    now = now or utcnow()
-    where = ["a.is_active = 1"]
-    params: list[object] = []
+    """Build the filtered availability view and its summary counts."""
+    if filters is None:
+        filters = AvailabilityFilters()
+    if now is None:
+        now = utcnow()
+
+    # Turn the driver's selected filters into SQL conditions.
+    conditions = ["a.is_active = 1"]
+    sql_parameters: list[object] = []
+
     if filters.floor:
-        where.append("LOWER(s.floor) = LOWER(%s)")
-        params.append(filters.floor)
+        conditions.append("LOWER(s.floor) = LOWER(%s)")
+        sql_parameters.append(filters.floor)
     if filters.slot_type:
-        where.append("s.slot_type = %s")
-        params.append(filters.slot_type.value)
+        conditions.append("s.slot_type = %s")
+        sql_parameters.append(filters.slot_type.value)
     if filters.area_id:
-        where.append("s.area_id = %s")
-        params.append(filters.area_id)
+        conditions.append("s.area_id = %s")
+        sql_parameters.append(filters.area_id)
 
     cursor = db.cursor(dictionary=True)
     try:
-        rows = _cursor_rows(cursor, f"""
+        # Load the parking slots that match the selected filters.
+        cursor.execute(f"""
             SELECT s.id, s.code, s.area_id, s.floor, s.slot_type, s.status AS slot_status,
                    a.name AS area_name, a.address, a.latitude, a.longitude
             FROM slots s JOIN parking_areas a ON a.id = s.area_id
-            WHERE {' AND '.join(where)}
+            WHERE {' AND '.join(conditions)}
             ORDER BY a.name, s.floor, s.code
-        """, tuple(params))
-        occupied_rows = _cursor_rows(cursor, """
+        """, tuple(sql_parameters))
+        slot_rows = cursor.fetchall()
+
+        # A slot is occupied now if a session is still active or a booking is
+        # happening now. UNION removes duplicate slot IDs from these lists.
+        cursor.execute("""
             SELECT slot_id FROM parking_sessions
             WHERE exit_at IS NULL AND status = 'active'
             UNION
             SELECT slot_id FROM bookings
             WHERE status IN ('pending', 'confirmed') AND start_at <= %s AND end_at > %s
         """, (now, now))
-        occupied_ids = {int(row["slot_id"]) for row in occupied_rows}
-        reserved_rows = _cursor_rows(cursor, """
+        occupied_rows = cursor.fetchall()
+        occupied_slot_ids = set()
+        for row in occupied_rows:
+            occupied_slot_ids.add(int(row["slot_id"]))
+
+        # Future bookings are shown separately as "reserved later".
+        cursor.execute("""
             SELECT DISTINCT slot_id FROM bookings
             WHERE status IN ('pending', 'confirmed') AND start_at > %s AND end_at > %s
         """, (now, now))
-        reserved_ids = {int(row["slot_id"]) for row in reserved_rows}
-        option_rows = _cursor_rows(cursor, """
+        reserved_rows = cursor.fetchall()
+        reserved_slot_ids = set()
+        for row in reserved_rows:
+            reserved_slot_ids.add(int(row["slot_id"]))
+
+        # Load all available floors and slot types for the filter controls.
+        cursor.execute("""
             SELECT DISTINCT s.floor, s.slot_type FROM slots s
             JOIN parking_areas a ON a.id = s.area_id WHERE a.is_active = 1
         """)
+        option_rows = cursor.fetchall()
     finally:
         cursor.close()
 
-    area_info: dict[int, dict] = {}
-    counts: dict[int, dict[str, int]] = {}
+    area_rows: dict[int, dict] = {}
+    area_counts: dict[int, dict[str, int]] = {}
     slots: list[SlotAvailability] = []
-    for row in rows:
+    for row in slot_rows:
         area_id = int(row["area_id"])
-        area_info[area_id] = row
-        count = counts.setdefault(area_id, {
-            "bookable": 0, "vacant": 0, "occupied": 0, "reserved": 0, "maintenance": 0,
-        })
+        area_rows[area_id] = row
+
+        # Start the area's counters at zero the first time we see one of its slots.
+        if area_id not in area_counts:
+            area_counts[area_id] = {
+                "bookable": 0,
+                "vacant": 0,
+                "occupied": 0,
+                "reserved": 0,
+                "maintenance": 0,
+            }
+        counts_for_area = area_counts[area_id]
+
+        # Decide the slot's state: maintenance, occupied, reserved later, or vacant.
         if row["slot_status"] == SlotStatus.MAINTENANCE.value:
             state = AvailabilityState.MAINTENANCE
-            count["maintenance"] += 1
-        elif int(row["id"]) in occupied_ids:
+            counts_for_area["maintenance"] += 1
+        elif int(row["id"]) in occupied_slot_ids:
             state = AvailabilityState.OCCUPIED
-            count["bookable"] += 1
-            count["occupied"] += 1
-        elif int(row["id"]) in reserved_ids:
+            counts_for_area["bookable"] += 1
+            counts_for_area["occupied"] += 1
+        elif int(row["id"]) in reserved_slot_ids:
             state = AvailabilityState.RESERVED
-            count["bookable"] += 1
-            count["vacant"] += 1  # still unoccupied now; the reservation is shown separately
-            count["reserved"] += 1
+            counts_for_area["bookable"] += 1
+            counts_for_area["vacant"] += 1  # empty now, though reserved for later
+            counts_for_area["reserved"] += 1
         else:
             state = AvailabilityState.VACANT
-            count["bookable"] += 1
-            count["vacant"] += 1
+            counts_for_area["bookable"] += 1
+            counts_for_area["vacant"] += 1
 
         slot_type = SlotType(row["slot_type"])
         slots.append(SlotAvailability(
-            id=int(row["id"]), code=row["code"], area_id=area_id, floor=row["floor"],
-            type=slot_type, type_code=slot_type.short_code, state=state,
+            id=int(row["id"]),
+            code=row["code"],
+            area_id=area_id,
+            floor=row["floor"],
+            type=slot_type,
+            type_code=slot_type.short_code,
+            state=state,
         ))
 
-    areas = []
-    for area_id, count in sorted(counts.items()):
-        row = area_info[area_id]
-        bookable = count["bookable"]
+    areas: list[AreaAvailability] = []
+    for area_id in sorted(area_counts):
+        counts_for_area = area_counts[area_id]
+        row = area_rows[area_id]
+        bookable_slots = counts_for_area["bookable"]
+        if bookable_slots:
+            occupancy_percent = round(counts_for_area["occupied"] / bookable_slots * 100)
+        else:
+            occupancy_percent = 0
+
         areas.append(AreaAvailability(
-            id=area_id, name=row["area_name"], address=row["address"],
-            latitude=row["latitude"], longitude=row["longitude"], **count,
-            occupancy_percent=round(count["occupied"] / bookable * 100) if bookable else 0,
+            id=area_id,
+            name=row["area_name"],
+            address=row["address"],
+            latitude=row["latitude"],
+            longitude=row["longitude"],
+            bookable=counts_for_area["bookable"],
+            vacant=counts_for_area["vacant"],
+            occupied=counts_for_area["occupied"],
+            reserved=counts_for_area["reserved"],
+            maintenance=counts_for_area["maintenance"],
+            occupancy_percent=occupancy_percent,
         ))
+
+    # Add the counts from every area to create the overall dashboard summary.
+    summary_counts = {
+        "bookable": 0,
+        "vacant": 0,
+        "occupied": 0,
+        "reserved": 0,
+        "maintenance": 0,
+    }
+    for area in areas:
+        summary_counts["bookable"] += area.bookable
+        summary_counts["vacant"] += area.vacant
+        summary_counts["occupied"] += area.occupied
+        summary_counts["reserved"] += area.reserved
+        summary_counts["maintenance"] += area.maintenance
+
+    floors = set()
+    slot_types = set()
+    for option_row in option_rows:
+        floors.add(option_row["floor"])
+        slot_types.add(SlotType(option_row["slot_type"]))
 
     return DashboardResponse(
         summary=DashboardSummary(
-            bookable=sum(area.bookable for area in areas),
-            vacant=sum(area.vacant for area in areas),
-            occupied=sum(area.occupied for area in areas),
-            reserved=sum(area.reserved for area in areas),
-            maintenance=sum(area.maintenance for area in areas),
+            bookable=summary_counts["bookable"],
+            vacant=summary_counts["vacant"],
+            occupied=summary_counts["occupied"],
+            reserved=summary_counts["reserved"],
+            maintenance=summary_counts["maintenance"],
             area_count=len(areas),
         ),
         areas=areas,
         slots=slots,
         options=FilterOptions(
-            floors=sorted({row["floor"] for row in option_rows}, key=_floor_sort_key),
-            types=sorted({SlotType(row["slot_type"]) for row in option_rows}, key=lambda item: item.value),
+            floors=sorted(floors, key=_floor_sort_key),
+            types=sorted(slot_types, key=lambda slot_type: slot_type.value),
         ),
     )
 
@@ -355,7 +434,11 @@ def lock_bookable_slot(cursor, slot_id: int) -> dict | None:
 
 def find_booking_conflict(cursor, slot_id: int, start_at: datetime, end_at: datetime,
                           exclude_booking_id: int | None = None) -> bool:
-    """Half-open intervals allow one booking to start when another ends."""
+    """Check whether an active booking overlaps the requested time window.
+
+    The comparisons use half-open intervals: a booking ending at 10:00 does
+    not conflict with another booking starting at 10:00.
+    """
     sql = """
         SELECT id FROM bookings
         WHERE slot_id = %s
@@ -372,7 +455,7 @@ def find_booking_conflict(cursor, slot_id: int, start_at: datetime, end_at: date
 
 def find_alternative_slots(cursor, slot: dict, start_at: datetime,
                            end_at: datetime) -> list[dict]:
-    """Find same-type free slots for the requested window; prefer its area."""
+    """Find matching free slots and list slots in the same area first."""
     cursor.execute("""
         SELECT s.id, s.code, s.floor, a.name AS area_name
         FROM slots s JOIN parking_areas a ON a.id = s.area_id
@@ -405,19 +488,21 @@ def booking_conflict_error(cursor, slot: dict, start_at: datetime,
         ORDER BY start_at
         LIMIT 1
     """, (slot["id"], end_at, start_at))
-    conflict = cursor.fetchone()
-    if conflict:
+    conflict_row = cursor.fetchone()
+    conflict = None
+    if conflict_row:
         # MySQL DATETIME values are naive UTC in this project. Preserve that
         # timezone in the API response so browsers plot the booked window at
         # the correct local time beside the ISO timestamps from the request.
-        conflict = {
-            key: value.replace(tzinfo=timezone.utc).isoformat()
-            for key, value in conflict.items()
-        }
+        conflict = {}
+        for field_name, value in conflict_row.items():
+            conflict[field_name] = value.replace(tzinfo=timezone.utc).isoformat()
+
+    alternatives = find_alternative_slots(cursor, slot, start_at, end_at)
     return HTTPException(status_code=409, detail={
         "message": "This slot is already booked for part or all of that time window.",
         "conflict": conflict,
-        "alternatives": find_alternative_slots(cursor, slot, start_at, end_at),
+        "alternatives": alternatives,
     })
 
 

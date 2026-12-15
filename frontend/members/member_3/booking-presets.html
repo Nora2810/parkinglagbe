@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../driver.css">
   <link rel="stylesheet" href="../../core/ui.css?v=1">
-  <link rel="stylesheet" href="booking-presets.css?v=1">
+  <link rel="stylesheet" href="booking-presets.css?v=2">
 </head>
 <body>
   <div class="shell">
@@ -29,6 +29,7 @@
       <p class="presets-message" id="presets-message" role="status"></p>
 
       <div class="presets-layout">
+        <!-- This form creates a preset or fills with details for an edit. -->
         <section class="preset-form panel">
           <div><p class="eyebrow" id="form-kicker">NEW SHORTCUT</p><h2 id="form-title">Create a preset</h2></div>
           <form id="preset-form">
@@ -47,6 +48,7 @@
           <p class="preset-hint">A preset remembers the parking area, not a particular slot. Availability is checked again for every booking.</p>
         </section>
 
+        <!-- Saved presets are listed here with edit, delete, and book-again actions. -->
         <section class="preset-list-section">
           <div class="preset-list-head"><div><p class="eyebrow">YOUR SHORTCUTS</p><h2>My presets</h2></div><span id="preset-count" class="muted"></span></div>
           <div class="preset-list" id="preset-list" aria-live="polite"><p class="empty">Loading presets…</p></div>
@@ -56,6 +58,6 @@
   </div>
   <script src="../../core/api.js"></script>
   <script src="../../core/nav.js"></script>
-  <script src="booking-presets.js?v=1"></script>
+  <script src="booking-presets.js?v=2"></script>
 </body>
 </html>

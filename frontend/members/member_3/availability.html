@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../../driver.css">
-  <link rel="stylesheet" href="availability.css?v=2">
+  <link rel="stylesheet" href="availability.css?v=3">
   <link rel="stylesheet" href="../../core/ui.css?v=1">
 </head>
 <body>
@@ -50,8 +50,10 @@
         <p class="live-status" id="live-status" role="status">Refreshing every 5 seconds</p>
       </section>
 
+      <!-- JavaScript fills this area with the overall availability counts. -->
       <section class="summary-grid" id="summary" aria-label="Availability summary"></section>
 
+      <!-- Filter buttons are created from the options returned by the API. -->
       <section class="filters" aria-label="Slot filters">
         <div class="filter-group">
           <p class="filter-label">FLOOR</p>
@@ -67,6 +69,7 @@
         </div>
       </section>
 
+      <!-- The area list and slot map update when filters or selections change. -->
       <section class="content">
         <div class="areas-column">
           <h2 class="section-title">Parking areas</h2>
@@ -97,6 +100,7 @@
         </section>
       </section>
 
+      <!-- A short list of this driver's bookings appears below the dashboard. -->
       <section class="dashboard-info my-bookings">
         <div class="my-bookings-heading"><h2>My bookings</h2><a href="my-bookings.html">Manage bookings</a></div>
         <div class="record-list" id="my-bookings-list"><p class="muted">Loading your bookings…</p></div>
@@ -105,8 +109,10 @@
     </main>
   </div>
 
+  <!-- Status messages are announced to assistive technology. -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <!-- The dialog collects vehicle and time details for a selected slot. -->
   <dialog class="booking-dialog" id="booking-dialog" aria-labelledby="booking-title">
     <form id="booking-form">
       <p class="section-label">NEW BOOKING</p>
@@ -145,7 +151,7 @@
 
   <script src="../../core/api.js"></script>
   <script src="../../core/account.js"></script>
-  <script src="availability.js?v=2"></script>
+  <script src="availability.js?v=3"></script>
   <script src="../member_4/rating-badges.js"></script>
 </body>
 </html>
